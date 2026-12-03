@@ -1,0 +1,4 @@
+watchdog/src/
+watchdog/pkg/
+watchdog/*.pkg.tar.*
+watchdog/*.tar.gz
