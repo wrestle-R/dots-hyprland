@@ -1,0 +1,18 @@
+{
+  "installer": {
+    "url": "https://raw.githubusercontent.com/wrestle-R/Pingly/e2b9fe68b84138fc7ff56ec50fd709fbd5fc2192/docs/releases/install.py",
+    "sha256": "f6e37a9979a8a9f3b977bf584de07b2f0840e679ef630485c7a81486967805f3"
+  },
+  "metadata": [
+    {
+      "name": "pingora-update.json",
+      "url": "https://github.com/wrestle-R/Pingly/releases/download/v0.1.17/pingora-update.json",
+      "sha256": "66591961bf7f3e232e9bc4404ac2704b1d6d24460539797c279227012d3080ac"
+    },
+    {
+      "name": "pingora-update.sig",
+      "url": "https://github.com/wrestle-R/Pingly/releases/download/v0.1.17/pingora-update.sig",
+      "sha256": "6f9c76b5f400b42f69f795d6afded5dbd2ee4a95d94aeed37c95f6025b6c626b"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/b7060b14fabd2c02d236cd209ef0d9c5644ab15d/collector/hyprtrack-monitor.py",
+    "sha256": "2812df7ec468e802eaea88cd7245571c96e79daa5edd10561f0801dc1280bbb8",
+    "target": ".local/bin/hyprtrack/collector/hyprtrack-monitor.py",
+    "mode": 493
+  },
+  {
+    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/b7060b14fabd2c02d236cd209ef0d9c5644ab15d/collector/hyprtrack_network.py",
+    "sha256": "589e12d76d7d99834806633696b7282907b65299a4f75aab696caccf6d3d243a",
+    "target": ".local/bin/hyprtrack/collector/hyprtrack_network.py",
+    "mode": 420
+  },
+  {
+    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/b7060b14fabd2c02d236cd209ef0d9c5644ab15d/collector/network-schema.sql",
+    "sha256": "51441f469d9db42ac934db2cff0865992a35bf3ba39c28b26dac59d1c70f2779",
+    "target": ".local/bin/hyprtrack/collector/network-schema.sql",
+    "mode": 420
+  },
+  {
+    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/b7060b14fabd2c02d236cd209ef0d9c5644ab15d/collector/setup-network.sh",
+    "sha256": "d46788d5426140fdc43c4519cfa3cbafd95c506997593c1f06a3fd15ee2f0c50",
+    "target": ".local/bin/hyprtrack/collector/setup-network.sh",
+    "mode": 493
+  },
+  {
+    "url": "https://raw.githubusercontent.com/wrestle-R/Task-tick/fc40c2d50098ca32f96601c2dc274b1a63d53d3b/desktop/hyprland/spotify.py",
+    "sha256": "6758d63ba9e935352e98522422c7746e9ab4869e4d04be7efd526583a200d8f9",
+    "target": ".local/lib/tick-and-done/spotify.py",
+    "mode": 493
+  },
+  {
+    "url": "https://raw.githubusercontent.com/end-4/google-sans-flex/251aa5abd30496368f634e54ce2a508fe5a2fdfa/GoogleSansFlex-VariableFont_GRAD%2CROND%2Copsz%2Cslnt%2Cwdth%2Cwght.ttf",
+    "sha256": "2510a8b7a24beb1fe8163e9a49813ccfe96b5453444b9443d42665ca4fa320c9",
+    "target": ".local/share/fonts/illogical-impulse-google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf",
+    "mode": 420
+  },
+  {
+    "url": "https://raw.githubusercontent.com/end-4/google-sans-flex/251aa5abd30496368f634e54ce2a508fe5a2fdfa/LICENSE",
+    "sha256": "1d361a8f8e8ce6e68457dcd93fb56e162e6baa3bbb7e7573a290d44399f6b57e",
+    "target": ".local/share/fonts/illogical-impulse-google-sans-flex/LICENSE",
+    "mode": 420
+  },
+  {
+    "url": "https://raw.githubusercontent.com/wrestle-R/workspace-restorer/7c39222fba575673a3f120913a0f8d2cf0c53c26/workspace-restorer",
+    "sha256": "89eaca72add539727426d5872b3c65d1fe250a83156639cadd797181c866523e",
+    "target": ".local/lib/workspace-restorer/workspace-restorer",
+    "mode": 493
+  },
+  {
+    "url": "https://raw.githubusercontent.com/wrestle-R/workspace-restorer/7c39222fba575673a3f120913a0f8d2cf0c53c26/workspace_restorer.py",
+    "sha256": "951087015d2a69bdbe8594d33bc4b381a86ebeece1addca038d449eebff7d99f",
+    "target": ".local/lib/workspace-restorer/workspace_restorer.py",
+    "mode": 420
+  },
+  {
+    "url": "https://raw.githubusercontent.com/wrestle-R/workspace-restorer/7c39222fba575673a3f120913a0f8d2cf0c53c26/LICENSE",
+    "sha256": "d6193c15b72f0722bfcc42430fbaf6161900091b637ab48d9279b8f42b0323b6",
+    "target": ".local/lib/workspace-restorer/LICENSE",
+    "mode": 420
+  }
+]
