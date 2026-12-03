@@ -1,6 +1,10 @@
 # HyprTrack and to-do sidebar
 
 Super+A opens the existing left drawer, at its original 460px configured width.
+The drawer always stays attached to the left edge. Detached windows, Ctrl+D
+and Super+Alt+A detachment are removed. Ctrl+O expansion and Ctrl+P pinning
+remain available.
+
 The top shows **Today’s usage**, **Daily average**, **Today’s internet**,
 a compact live download/upload speed row, and a seven-day line chart.
 Hover over the line for a day's date and duration in a rounded, theme-aware
@@ -42,7 +46,8 @@ never launch the full app; only the explicit arrow does that.
 Canonical rebuild package: `~/Desktop/code/Linux/End-4/sidebar/`. An identical
 copy lives in the dotfiles repo's `dots/.config/hypr/custom/sidebar/`. The upstream
 QuickShell source files in that repo remain unchanged. The installer applies
-one supported-version integration to the live `SidebarLeftContent.qml`, adds
+supported-version integrations to the live sidebar content, window, AI help
+and personal shortcuts, adds
 four local QML components plus the original logo, and installs the helper under
 `~/.config/hypr/custom/scripts/hyprtrack-summary.py`. Existing optional
 AI/Translator/Anime pages remain available when enabled; the dashboard is first.

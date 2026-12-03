@@ -132,9 +132,14 @@ class InstallationTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / "config"
         self.backups = Path(self.temp.name) / "backups"
-        self.edit = json.loads((HERE / "sidebar-integration.json").read_text())[0]
+        edits = json.loads((HERE / "sidebar-integration.json").read_text())
+        for edit in edits:
+            target = self.root / edit["path"]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(edit["before"])
+        self.edit = edits[0]
         self.content = self.root / self.edit["path"]
-        self.content.parent.mkdir(parents=True)
+        self.content.parent.mkdir(parents=True, exist_ok=True)
         self.content.write_text(self.edit["before"])
 
     def test_install_is_idempotent_and_restore_preserves_fallback(self):

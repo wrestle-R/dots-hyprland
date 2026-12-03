@@ -21,5 +21,8 @@
   "TickDashboard.qml": [
     "b859bed7958fec13516a5479f1f1a78fc48940b9cbbef3d237d6a786ab2b8463",
     "28917899f6708d68917b9e0bf320206b75a4b959e3c9b1578a616dede1593018"
+  ],
+  "spotify-shortcuts.lua": [
+    "8c3e3af8d5226f5b00c81c2944f41f4bb2ad3a02688d7cf73f879227321d92a1"
   ]
 }
