@@ -1,0 +1,45 @@
+name: Personal desktop setup
+
+on:
+  push:
+    paths: ['personal/**', 'setup', 'dots/**', 'sdata/**', '.github/workflows/personal-desktop.yml']
+  pull_request:
+    paths: ['personal/**', 'setup', 'dots/**', 'sdata/**', '.github/workflows/personal-desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fresh-config:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Prepare disposable Arch environment
+        run: pacman -Syu --noconfirm --needed git python curl
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Check scripts and read-only setup plan
+        run: |
+          for script in setup sdata/subcmd-install/options.sh sdata/dist-arch/install-deps.sh personal/watchdog/launch personal/watchdog/PKGBUILD; do
+            bash -n "$script" || exit
+          done
+          ./setup personal-install
+          python3 -m py_compile personal/*.py
+      - name: Resolve the official desktop package transaction
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          packages = json.loads(Path('personal/packages.json').read_text())['repo']
+          subprocess.run(['pacman', '-Sp', '--noconfirm', '--needed', *packages],
+                         check=True, stdout=subprocess.DEVNULL)
+          PY
+      - name: Test isolated installs, guards and rollback
+        run: |
+          python3 -m unittest discover -s personal -p 'test_*.py'
+          python3 -m unittest discover -s dots/.config/hypr/custom/clipboard -p 'test_clipboard.py'
+          python3 -m unittest discover -s dots/.config/hypr/custom/sidebar -p 'test_*.py'
+          python3 -m unittest discover -s dots/.config/hypr/custom/settings -p 'test_settings.py'
+          python3 -m unittest discover -s dots/.config/hypr/custom/ocr -p 'test_*.py'
