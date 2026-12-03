@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# The personal profile is separate from upstream setup and defaults to a read-only plan.
+if [[ "${1:-}" == personal-install ]]; then
+  shift
+  exec python3 -B "$(dirname "$0")/personal/install.py" "$@"
+fi
 cd "$(dirname "$0")"
 # Use REPO_ROOT instead of base - when scripts are sourced they do not need export to inherit vars
 REPO_ROOT="$(pwd)"
@@ -23,6 +28,7 @@ Syntax:
   $0 <subcommand> [OPTIONS]...
 
 Subcommands:
+  personal-install  Set up this fork's personal Arch desktop. Defaults to a plan.
   install        (Re)Install/Update illogical-impulse.
                  Note: To update to the latest, manually run \"git stash && git pull\" first.
   install-deps   Run the install step \"1. Install dependencies\"

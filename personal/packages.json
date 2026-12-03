@@ -2,6 +2,7 @@
   "captured": "2026-12-03",
   "target": "Arch Linux x86_64, systemd, existing regular user and network",
   "repo": [
+    "acl",
     "anki",
     "ark",
     "base-devel",
