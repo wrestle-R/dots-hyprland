@@ -1,0 +1,74 @@
+[
+  {
+    "id": "task-tick",
+    "repo": "wrestle-R/Task-tick",
+    "version": "v0.2.6",
+    "asset": "Task-tick-linux-x86_64.AppImage",
+    "url": "https://github.com/wrestle-R/Task-tick/releases/download/v0.2.6/Task-tick-linux-x86_64.AppImage",
+    "sha256": "0c8ba7d4f993b4e0e6324d03d325a5aa45bcefaf1c5606f916cad100e09805f8",
+    "kind": "appimage",
+    "binary": "task-tick",
+    "title": "Task-tick",
+    "desktop": "com.tickanddone.desktop.desktop"
+  },
+  {
+    "id": "hyprtrack",
+    "repo": "wrestle-R/HyprTrack",
+    "version": "v2.2.3",
+    "asset": "HyprTrack.Desktop_2.2.3_amd64.AppImage",
+    "url": "https://github.com/wrestle-R/HyprTrack/releases/download/v2.2.3/HyprTrack.Desktop_2.2.3_amd64.AppImage",
+    "sha256": "aa8fab48f27b2fc45fd731fc8ff8ab84851be8beca75194a7ec96d3c90bdc82c",
+    "kind": "appimage",
+    "binary": "hyprtrack-desktop.AppImage",
+    "title": "HyprTrack Desktop",
+    "desktop": "hyprtrack-desktop.desktop"
+  },
+  {
+    "id": "internet-swap",
+    "repo": "wrestle-R/Internet-swap",
+    "version": "v0.1.2",
+    "asset": "Internet-Swap_0.1.2_amd64.AppImage",
+    "url": "https://github.com/wrestle-R/Internet-swap/releases/download/v0.1.2/Internet-Swap_0.1.2_amd64.AppImage",
+    "sha256": "c762e89cc458a1dbccabf4b782800281a89f9e1a3abc958e4134c1429f0b5ecd",
+    "kind": "appimage",
+    "binary": "internet-swap.AppImage",
+    "title": "Internet Swap",
+    "desktop": "internet-swap.desktop"
+  },
+  {
+    "id": "camera",
+    "repo": "wrestle-R/hyprland-camera",
+    "version": "v0.1.2",
+    "asset": "hyprland-camera-0.1.2-x86_64.AppImage",
+    "url": "https://github.com/wrestle-R/hyprland-camera/releases/download/v0.1.2/hyprland-camera-0.1.2-x86_64.AppImage",
+    "sha256": "6f95a898438c46b3f94d308cac31e54cfabb8c31666f160ebcfe3420636e1e55",
+    "kind": "appimage",
+    "binary": "hyprland-camera",
+    "title": "Camera",
+    "desktop": "local.hyprland.camera.desktop"
+  },
+  {
+    "id": "spotify-tui",
+    "repo": "wrestle-R/spotify-tui",
+    "version": "v0.5.3",
+    "asset": "spotify-tui_0.5.3_linux_amd64.tar.gz",
+    "url": "https://github.com/wrestle-R/spotify-tui/releases/download/v0.5.3/spotify-tui_0.5.3_linux_amd64.tar.gz",
+    "sha256": "8be56902bdfafcf8b4987b7b2dc4af1f4c1da5cc7e04fdd4663e36b051b2472b",
+    "kind": "spotify",
+    "binary": "spotify-tui",
+    "title": "Spotify TUI",
+    "desktop": "io.github.wrestleR.SpotifyTui.desktop"
+  },
+  {
+    "id": "pingly",
+    "repo": "wrestle-R/Pingly",
+    "version": "v0.1.17",
+    "asset": "pingly-0.1.17-linux-x86_64.tar.gz",
+    "url": "https://github.com/wrestle-R/Pingly/releases/download/v0.1.17/pingly-0.1.17-linux-x86_64.tar.gz",
+    "sha256": "eb4928497312647b5a25ce568ae20e9724e64d3d3af0fc891043d5538ad57db8",
+    "kind": "pingly",
+    "binary": "pingora",
+    "title": "Pingly",
+    "desktop": "io.github.wrestle-r.pingora.desktop"
+  }
+]
