@@ -1,0 +1,26 @@
+groups=(illogical-impulse)
+pkgname=illogical-impulse-quickshell
+pkgver=1.0
+pkgrel=1
+pkgdesc='Arch Quickshell and the QML modules used by this desktop'
+arch=(any)
+license=(None)
+depends=(
+  quickshell
+  # NOTE: Below are custom dependencies of illogical-impulse
+  qt6-5compat 
+  qt6-avif-image-plugin
+  qt6-imageformats
+  qt6-multimedia
+  qt6-positioning
+  qt6-quicktimeline
+  qt6-sensors
+  qt6-svg
+  qt6-tools
+  qt6-translations
+  qt6-virtualkeyboard
+  qt6-wayland
+  kirigami
+  kdialog
+  syntax-highlighting
+)
