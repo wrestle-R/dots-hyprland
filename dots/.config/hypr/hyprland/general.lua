@@ -6,11 +6,7 @@ hl.monitor({
     scale = 1
 })
 
-hl.gesture({
-    fingers = 3,
-    direction = "swipe",
-    action = "move"
-})
+-- Keep window moves on the mouse and keyboard binds. The native swipe can crash Hyprland 0.57.2.
 hl.gesture({
     fingers = 3,
     direction = "pinch",
