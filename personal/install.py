@@ -91,6 +91,12 @@ def doctor(home):
             failures.append(name)
     for binary in ("Hyprland", "qs", "hypridle", "hyprctl", "ydotool", "wl-copy", "cliphist", "uv", "sddm"):
         check(binary, bool(shutil.which(binary)))
+    if quickshell := shutil.which("qs"):
+        # This Quickshell check compares the compiled and runtime Qt without starting the shell.
+        result = subprocess.run([quickshell, "--private-check-compat"], capture_output=True, text=True)
+        check("Quickshell Qt build/runtime compatibility", result.returncode == 0)
+        if result.returncode:
+            print((result.stdout + result.stderr).strip())
     profile = json.loads((ROOT / "personal/packages.json").read_text())
     if shutil.which("pacman"):
         result = subprocess.run(["pacman", "-Q", *profile["repo"], *profile["aur"]], capture_output=True, text=True)

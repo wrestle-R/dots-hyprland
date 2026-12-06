@@ -129,6 +129,28 @@ The original upstream setup does not know the personal file manifest. After an
 intentional upstream reinstall, reapply the personal config phase. It accepts
 pristine tracked fork files, but refuses unrecognized intervening edits.
 
+### Quickshell after a Qt update
+
+Run `qs --private-check-compat` if the desktop shell disappears after a Qt
+update. The personal setup doctor runs the same check. If Arch has not published
+a matching Quickshell rebuild, build the corresponding Arch packaging revision
+against the system's current Qt. For Quickshell 0.3.2-1, the revision is
+`341378af3c7a59abd642842b61a2831f89220ae9`.
+
+```sh
+git clone https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell.git
+cd quickshell
+git switch --detach 341378af3c7a59abd642842b61a2831f89220ae9
+sed -i 's/^pkgrel=1$/pkgrel=1.1/' PKGBUILD
+makepkg -s
+sudo pacman -U ./quickshell-0.3.2-1.1-x86_64.pkg.tar.zst
+qs --private-check-compat
+```
+
+The local package revision keeps 0.3.2-1 from replacing it while letting
+the next official revision upgrade it normally. Log in again to use the
+rebuilt binary in the desktop shell.
+
 ## Verification
 
 ```sh
