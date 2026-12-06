@@ -19,12 +19,17 @@ import services
 
 ROOT = Path(__file__).resolve().parents[1]
 PHASES = ("packages", "apps", "config", "services", "ocr", "network", "doctor")
+WATCHDOG_LAUNCHER = ROOT / "personal/watchdog/launch"
 NETWORK_HELPER = ".local/bin/hyprtrack/collector/setup-network.sh"
 
 
 def run(command, **kwargs):
     print("+", " ".join(map(str, command)), flush=True)
     return subprocess.run([str(x) for x in command], check=True, **kwargs)
+
+
+def watchdog_required():
+    return subprocess.run(["sh", WATCHDOG_LAUNCHER, "--needs-patch"]).returncode == 0
 
 
 def packages():
@@ -39,8 +44,7 @@ def packages():
     run(["yay", "-S", "--needed", *profile["aur"]])
     run([ROOT / "setup", "install-deps", "--skip-sysupdate", "--repo-quickshell"])
     run([ROOT / "setup", "install-setups", "--repo-quickshell"])
-    launcher = ROOT / "personal/watchdog/launch"
-    if subprocess.run(["sh", launcher, "--needs-patch"]).returncode == 0:
+    if watchdog_required():
         run(["makepkg", "-si", "--needed"], cwd=ROOT / "personal/watchdog")
     else:
         print("Version-specific 0.57.2 watchdog patch skipped; using the installed Arch launcher.")
@@ -105,6 +109,12 @@ def doctor(home):
             print(result.stderr.strip())
     else:
         check("Arch package manager", False)
+    if watchdog_required():
+        launcher = Path("/usr/lib/rdp-hyprland-watchdog/launch")
+        check("patched Hyprland watchdog",
+              os.access(launcher, os.X_OK)
+              and os.access(launcher.with_name("start-hyprland"), os.X_OK)
+              and launcher.read_bytes() == WATCHDOG_LAUNCHER.read_bytes())
     if shutil.which("flatpak"):
         for app in profile["flatpak"]:
             check(app, subprocess.run(["flatpak", "info", "--user", app], capture_output=True).returncode == 0)
