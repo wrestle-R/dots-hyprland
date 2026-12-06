@@ -1,7 +1,7 @@
 pkgname=rdp-hyprland-watchdog
 pkgver=0.57.2
-pkgrel=1
-pkgdesc='Local shutdown fix for the Arch Hyprland 0.57.2-1 watchdog'
+pkgrel=2
+pkgdesc='Local shutdown fix for the Arch Hyprland 0.57.2 watchdog'
 arch=(x86_64)
 url='https://github.com/hyprwm/Hyprland'
 license=(BSD-3-Clause)
@@ -49,6 +49,6 @@ sha256sums=(
   17dba19ae63ae48f94994f00d49d5cb3c8f1306db1046c534c4828662490b7d4
   856134e0289e90844d300eaab90238bfcfc758602cfc580bf6df57bfe9c91a4a
   88dfab19de0a74af8504f2da36717fb26063dd1beed42a1e09ddfe424b8ef884
-  d9bb48961e4ec91e0417ef1c4e12317fa34ae22b2fc0869984ef50b0784b74f2
+  fe226d19fd78bc130f39ce38fc05500d7d72bdb0a79f3530d9b70d92df8104f0
   85974378ef4f1408cb3a16dfd6b4f12bbe9e9c44af5307d2368be6623e5664ef
 )

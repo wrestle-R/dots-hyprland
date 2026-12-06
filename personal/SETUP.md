@@ -42,8 +42,8 @@ The Google Sans Flex font used by the desktop is pinned with its license. Existi
 tracked Konsole profiles and shell icons are installed too. Choose a wallpaper
 with Ctrl+Super+T after login; no private wallpaper is bundled.
 
-The 0.57.2 watchdog fix is rebuilt only for Arch's matching `hyprland 0.57.2-1`
-package. Other versions keep the stock launcher. Its package runs its own tests
+The 0.57.2 watchdog fix is rebuilt only for the affected Arch Hyprland packages
+`0.57.2-1` and `0.57.2-2`. Other versions keep the stock launcher. Its package runs its own tests
 during `makepkg`. The source recipe is in `watchdog/`.
 
 ## Commands and order

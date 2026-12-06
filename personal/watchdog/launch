@@ -1,6 +1,16 @@
 #!/bin/sh
-# Prefer the Arch launcher again once this exact affected package is replaced.
-if [ "$(/usr/bin/pacman -Q hyprland 2>/dev/null)" = 'hyprland 0.57.2-1' ]; then
+# Resume using the Arch launcher when the affected packages are replaced.
+case "$(/usr/bin/pacman -Q hyprland 2>/dev/null)" in
+    'hyprland 0.57.2-1'|'hyprland 0.57.2-2')
+        patched=true ;;
+    *)
+        patched=false ;;
+esac
+if [ "${1:-}" = "--needs-patch" ]; then
+    "$patched"
+    exit $?
+fi
+if [ "$patched" = true ]; then
     exec /usr/lib/rdp-hyprland-watchdog/start-hyprland "$@"
 fi
 exec /usr/bin/start-hyprland "$@"

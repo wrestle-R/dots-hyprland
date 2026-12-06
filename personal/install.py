@@ -39,8 +39,8 @@ def packages():
     run(["yay", "-S", "--needed", *profile["aur"]])
     run([ROOT / "setup", "install-deps", "--skip-sysupdate", "--repo-quickshell"])
     run([ROOT / "setup", "install-setups", "--repo-quickshell"])
-    hyprland = subprocess.check_output(["pacman", "-Q", "hyprland"], text=True).strip()
-    if hyprland == "hyprland 0.57.2-1":
+    launcher = ROOT / "personal/watchdog/launch"
+    if subprocess.run(["sh", launcher, "--needs-patch"]).returncode == 0:
         run(["makepkg", "-si", "--needed"], cwd=ROOT / "personal/watchdog")
     else:
         print("Version-specific 0.57.2 watchdog patch skipped; using the installed Arch launcher.")
