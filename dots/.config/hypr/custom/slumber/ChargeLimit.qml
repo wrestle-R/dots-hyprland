@@ -1,4 +1,5 @@
 pragma Singleton
+import qs
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -21,8 +22,13 @@ Singleton {
         setter.command = ["pkexec", "/usr/local/libexec/rdp-charge-limit", on ? "apply" : "off", String(requested)];
         setter.running = true;
     }
-    Component.onCompleted: refresh()
-    Timer { interval: 15000; running: true; repeat: true; onTriggered: root.refresh() }
+    Timer {
+        interval: 15000
+        running: GlobalStates.sidebarRightOpen
+        triggeredOnStart: true
+        repeat: true
+        onTriggered: root.refresh()
+    }
     Process {
         id: reader
         command: ["python3", Quickshell.shellPath("services/slumber_backend.py"), "battery-status"]
