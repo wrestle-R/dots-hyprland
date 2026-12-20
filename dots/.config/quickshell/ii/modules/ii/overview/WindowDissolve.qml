@@ -23,16 +23,24 @@ Scope {
         clear();
         if (GlobalStates.screenLocked) return;
         const visible = [];
+        // Bound temporary GPU use, even with many stacked windows.
+        let budget = 24 * 1024 * 1024;
         for (const source of ToplevelManager.toplevels.values) {
             const win = HyprlandData.clientForToplevel(source);
             if (!win?.mapped || win.hidden || !win.workspace || !win.at || !win.size) continue;
             const monitor = HyprlandData.monitors.find(m => m.id === win.monitor);
             if (!monitor || !(win.pinned || win.workspace.id === monitor.activeWorkspace?.id ||
                              win.workspace.id === monitor.specialWorkspace?.id)) continue;
+            const pixels = win.size[0] * win.size[1] * (monitor.scale ?? 1) ** 2;
+            if (!(pixels > 0 && pixels <= budget) || visible.length >= 32) continue;
+            budget -= pixels;
             // Client and monitor coordinates are already logical, including on scaled outputs.
-            visible.push({source, address: win.address.slice(2), output: monitor.name,
+            const frame = {source, ready: false, address: win.address.slice(2), output: monitor.name,
                 x: win.at[0] - monitor.x, y: win.at[1] - monitor.y,
-                w: win.size[0], h: win.size[1]});
+                w: win.size[0], h: win.size[1]};
+            // Repeater copies modelData. Mark the original frame for this arm only.
+            frame.markReady = () => { frame.ready = true; };
+            visible.push(frame);
         }
         frames = visible;
         expiry.restart();
@@ -59,7 +67,7 @@ Scope {
                 if (frame) frame.closed = true;
                 return;
             }
-            if (!frame || frame.closed || GlobalStates.screenLocked) {
+            if (!frame?.ready || frame.closed || GlobalStates.screenLocked) {
                 root.clear();
                 return;
             }
@@ -99,22 +107,27 @@ Scope {
                             anchors.fill: parent
                             live: false
                             captureSource: tile.modelData.source
-                            onHasContentChanged: if (hasContent) frozen.scheduleUpdate()
+                            // Create the texture only once pixels are available.
+                            onHasContentChanged: if (hasContent) frozen.active = true
                         }
-                        // Keep this visible but offscreen. Qt must render the texture
-                        // before selection destroys the toplevel.
-                        ShaderEffectSource {
+                        Loader {
                             id: frozen
+                            active: false
                             width: tile.width; height: tile.height
                             x: -tile.x - width - 1
-                            live: false
-                            hideSource: true
-                            sourceItem: snapshot
+                            sourceComponent: ShaderEffectSource {
+                                live: false
+                                hideSource: true
+                                sourceItem: snapshot
+                                onScheduledUpdateCompleted: {
+                                    if (snapshot.hasContent) tile.modelData.markReady();
+                                }
+                            }
                         }
                         ShaderEffect {
                             anchors.fill: parent
                             visible: dissolve.running
-                            property var source: frozen
+                            property var source: frozen.item
                             property real progress: 0
                             property vector2d extent: Qt.vector2d(width, height)
                             fragmentShader: Qt.resolvedUrl("dissolve.frag.qsb")

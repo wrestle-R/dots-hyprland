@@ -20,10 +20,12 @@ import qs.modules.waffle.taskView
 import qs.modules.ii.cheatsheet
 import qs.modules.ii.onScreenKeyboard
 import qs.modules.ii.overlay
+import qs.modules.ii.overview
 import qs.modules.ii.screenTranslator
 import qs.modules.ii.wallpaperSelector
 
 Scope {
+    WindowDissolve {}
     PanelLoader { component: WaffleActionCenter {} }
     PanelLoader { component: WaffleBar {} }
     PanelLoader { component: WaffleBackground {} }
