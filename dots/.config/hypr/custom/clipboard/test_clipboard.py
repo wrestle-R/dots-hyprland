@@ -105,6 +105,12 @@ class PasteTests(unittest.TestCase):
                     self.assertEqual(copied, [sample])
                     self.assertEqual(len(injected), 1)
 
+    def test_both_picker_layers_block_paste(self):
+        for namespace in ("quickshell:overview", "quickshell:wStartMenu"):
+            layers = {"screen": {"levels": {"2": [{"namespace": namespace}]}}}
+            with patch.object(paste, "hypr", return_value=layers):
+                self.assertTrue(paste.overview_visible())
+
     def test_focus_switch_after_restore_aborts(self):
         with patch.object(paste, "overview_visible", return_value=False), \
              patch.object(paste, "find_target", return_value=TARGET), \

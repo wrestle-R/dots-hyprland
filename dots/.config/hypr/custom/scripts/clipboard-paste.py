@@ -74,7 +74,7 @@ def paste_keys(window):
 def overview_visible():
     layers = hypr("layers")
     return any(
-        surface.get("namespace") == "quickshell:overview"
+        surface.get("namespace") in ("quickshell:overview", "quickshell:wStartMenu")
         for monitor in layers.values()
         for surfaces in monitor.get("levels", {}).values()
         for surface in surfaces
@@ -98,7 +98,7 @@ def wait_for_target(target):
     time.sleep(0.08)
     # A closed/replaced window or a focus change must never redirect the paste.
     window = find_target(target)
-    if not same_window(hypr("activewindow"), target):
+    if overview_visible() or not same_window(hypr("activewindow"), target):
         raise PasteError("Focus changed before pasting. The item is copied; paste it manually.")
     return window
 

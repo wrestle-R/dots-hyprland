@@ -91,9 +91,7 @@ ColumnLayout {
             Accessible.name: modelData.name
             onClicked: {
                 GlobalStates.overviewOpen = false;
-                if (modelData.runInTerminal)
-                    Quickshell.execDetached([Config.options.apps.terminal, "-e", ...modelData.command]);
-                else modelData.execute();
+                LauncherSearch.launchDesktopEntry(modelData);
             }
             contentItem: Column {
                 topPadding: 9
