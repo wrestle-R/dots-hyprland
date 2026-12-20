@@ -61,20 +61,20 @@ Singleton {
     // Internals
 
     function updateWindowList() {
-        getClients.running = true;
+        refresh(getClients);
     }
 
     function updateLayers() {
-        getLayers.running = true;
+        refresh(getLayers);
     }
 
     function updateMonitors() {
-        getMonitors.running = true;
+        refresh(getMonitors);
     }
 
     function updateWorkspaces() {
-        getWorkspaces.running = true;
-        getActiveWorkspace.running = true;
+        refresh(getWorkspaces);
+        refresh(getActiveWorkspace);
     }
 
     function updateAll() {
@@ -107,89 +107,97 @@ Singleton {
         }
     }
 
+    // Coalesce events while a request is in flight. Never cache a failed reply.
+    property var pending: ({})
+    property var snapshots: ({})
+
+    function refresh(proc) {
+        if (proc.running) pending[proc.command[1]] = true;
+        else proc.running = true;
+    }
+
+    function readReply(proc, code, valid) {
+        const key = proc.command[1];
+        if (pending[key]) {
+            pending[key] = false;
+            Qt.callLater(() => root.refresh(proc));
+        }
+        const text = proc.stdout.text;
+        if (code !== 0 || !text || text === snapshots[key]) return null;
+        let data;
+        try { data = JSON.parse(text); } catch (error) { return null; }
+        if (!valid(data)) return null;
+        snapshots[key] = text;
+        return data;
+    }
+
     Process {
         id: getClients
         command: ["hyprctl", "clients", "-j"]
-        stdout: StdioCollector {
-            id: clientsCollector
-            property string lastSnapshot: ""
-            onStreamFinished: {
-                if (!text || text === lastSnapshot) return;
-                lastSnapshot = text;
-                root.windowList = JSON.parse(clientsCollector.text)
-                let tempWinByAddress = {};
-                for (var i = 0; i < root.windowList.length; ++i) {
-                    var win = root.windowList[i];
-                    tempWinByAddress[win.address] = win;
-                }
-                root.windowByAddress = tempWinByAddress;
-                root.addresses = root.windowList.map(win => win.address);
-            }
+        stdout: StdioCollector {}
+        onExited: code => {
+            const rows = root.readReply(getClients, code,
+                rows => Array.isArray(rows) && rows.every(win => typeof win?.address === "string"));
+            if (!rows) return;
+            const byAddress = {};
+            for (const win of rows) byAddress[win.address] = win;
+            root.windowList = rows;
+            root.windowByAddress = byAddress;
+            root.addresses = rows.map(win => win.address);
         }
     }
 
     Process {
         id: getMonitors
         command: ["hyprctl", "monitors", "-j"]
-        stdout: StdioCollector {
-            id: monitorsCollector
-            property string lastSnapshot: ""
-            onStreamFinished: {
-                if (!text || text === lastSnapshot) return;
-                lastSnapshot = text;
-                root.monitors = JSON.parse(monitorsCollector.text);
-            }
+        stdout: StdioCollector {}
+        onExited: code => {
+            const rows = root.readReply(getMonitors, code,
+                rows => Array.isArray(rows) && rows.every(m => Number.isInteger(m?.id)));
+            if (!rows) return;
+            root.monitors = rows;
         }
     }
 
     Process {
         id: getLayers
         command: ["hyprctl", "layers", "-j"]
-        stdout: StdioCollector {
-            id: layersCollector
-            property string lastSnapshot: ""
-            onStreamFinished: {
-                if (!text || text === lastSnapshot) return;
-                lastSnapshot = text;
-                root.layers = JSON.parse(layersCollector.text);
-            }
+        stdout: StdioCollector {}
+        onExited: code => {
+            const data = root.readReply(getLayers, code,
+                data => data !== null && typeof data === "object" && !Array.isArray(data));
+            if (!data) return;
+            root.layers = data;
         }
     }
 
     Process {
         id: getWorkspaces
         command: ["hyprctl", "workspaces", "-j"]
-        stdout: StdioCollector {
-            id: workspacesCollector
-            property string lastSnapshot: ""
-            onStreamFinished: {
-                if (!text || text === lastSnapshot) return;
-                lastSnapshot = text;
-                var rawWorkspaces = JSON.parse(workspacesCollector.text);
-                // Filter out invalid workspace ids (e.g. lock-screen temp workspace 2147483647 - N)
-                root.workspaces = rawWorkspaces.filter(ws => ws.id >= 1 && ws.id <= 100);
-                let tempWorkspaceById = {};
-                for (var i = 0; i < root.workspaces.length; ++i) {
-                    var ws = root.workspaces[i];
-                    tempWorkspaceById[ws.id] = ws;
-                }
-                root.workspaceById = tempWorkspaceById;
-                root.workspaceIds = root.workspaces.map(ws => ws.id);
-            }
+        stdout: StdioCollector {}
+        onExited: code => {
+            const rows = root.readReply(getWorkspaces, code,
+                rows => Array.isArray(rows) && rows.every(ws => Number.isInteger(ws?.id)));
+            if (!rows) return;
+            // Exclude special workspaces and temporary lock-screen IDs.
+            const visible = rows.filter(ws => ws.id >= 1 && ws.id <= 100);
+            const byId = {};
+            for (const ws of visible) byId[ws.id] = ws;
+            root.workspaces = visible;
+            root.workspaceById = byId;
+            root.workspaceIds = visible.map(ws => ws.id);
         }
     }
 
     Process {
         id: getActiveWorkspace
         command: ["hyprctl", "activeworkspace", "-j"]
-        stdout: StdioCollector {
-            id: activeWorkspaceCollector
-            property string lastSnapshot: ""
-            onStreamFinished: {
-                if (!text || text === lastSnapshot) return;
-                lastSnapshot = text;
-                root.activeWorkspace = JSON.parse(activeWorkspaceCollector.text);
-            }
+        stdout: StdioCollector {}
+        onExited: code => {
+            const ws = root.readReply(getActiveWorkspace, code,
+                ws => Number.isInteger(ws?.id));
+            if (!ws) return;
+            root.activeWorkspace = ws;
         }
     }
 }
