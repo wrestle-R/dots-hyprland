@@ -1,5 +1,6 @@
 #!/usr/bin/env -S\_/bin/sh\_-c\_"source\_\$(eval\_echo\_\$ILLOGICAL_IMPULSE_VIRTUAL_ENV)/bin/activate&&exec\_python\_-E\_"\$0"\_"\$@""
 import argparse
+import json
 import re
 import os
 import tempfile
@@ -12,7 +13,7 @@ def format_value(value):
         float(value)
         return value
     except ValueError:
-        return f'"{value}"'
+        return json.dumps(value, ensure_ascii=False)
 
 def build_nested_structure(key_parts, value):
     """Recursively build nested structure from key parts"""
@@ -47,7 +48,7 @@ def edit_hyprland_config(file_path, set_args, reset_args):
         if len(key_parts) > 1:
             # Build pattern to match nested structure
             pattern_parts = [rf'\s*{re.escape(part)}\s*=' for part in key_parts]
-            nested_pattern = '\{'.join(pattern_parts)
+            nested_pattern = r'\{'.join(pattern_parts)
             patterns[k] = re.compile(rf'^\s*hl\.config\(\{{\s*{nested_pattern}')
         else:
             patterns[k] = re.compile(rf'^\s*hl\.config\(\{{\s*{re.escape(main_key)}\s*=')
