@@ -98,18 +98,11 @@ Singleton {
     }
     
     onListChanged: {
-        // Update latest time for each app
-        root.list.forEach((notif) => {
-            if (!root.latestTimeForApp[notif.appName] || notif.time > root.latestTimeForApp[notif.appName]) {
-                root.latestTimeForApp[notif.appName] = Math.max(root.latestTimeForApp[notif.appName] || 0, notif.time);
-            }
-        });
-        // Remove apps that no longer have notifications
-        Object.keys(root.latestTimeForApp).forEach((appName) => {
-            if (!root.list.some((notif) => notif.appName === appName)) {
-                delete root.latestTimeForApp[appName];
-            }
-        });
+        // One pass also handles dismissal of the newest notification in a group.
+        const latest = Object.create(null);
+        for (const notif of root.list)
+            latest[notif.appName] = Math.max(latest[notif.appName] ?? 0, notif.time);
+        root.latestTimeForApp = latest;
     }
 
     function appNameListForGroups(groups) {
@@ -120,7 +113,7 @@ Singleton {
     }
 
     function groupsForList(list) {
-        const groups = {};
+        const groups = Object.create(null);
         list.forEach((notif) => {
             if (!groups[notif.appName]) {
                 groups[notif.appName] = {
