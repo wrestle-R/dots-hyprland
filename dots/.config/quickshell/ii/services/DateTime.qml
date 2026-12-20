@@ -18,11 +18,11 @@ Singleton {
             return SystemClock.Minutes;
         }
     }
-    property string time: Qt.locale().toString(clock.date, Config.options?.time.format ?? "hh:mm")
-    property string shortDate: Qt.locale().toString(clock.date, Config.options?.time.shortDateFormat ?? "dd/MM")
-    property string date: Qt.locale().toString(clock.date, Config.options?.time.dateWithYearFormat ?? "dd/MM/yyyy")
-    property string longDate: Qt.locale().toString(clock.date, Config.options?.time.dateFormat ?? "dddd, dd/MM")
-    property string collapsedCalendarFormat: Qt.locale().toString(clock.date, "dddd, MMMM dd")
+    property string time: Qt.locale().toString(clock.date ?? new Date(), Config.options?.time.format ?? "hh:mm")
+    property string shortDate: Qt.locale().toString(clock.date ?? new Date(), Config.options?.time.shortDateFormat ?? "dd/MM")
+    property string date: Qt.locale().toString(clock.date ?? new Date(), Config.options?.time.dateWithYearFormat ?? "dd/MM/yyyy")
+    property string longDate: Qt.locale().toString(clock.date ?? new Date(), Config.options?.time.dateFormat ?? "dddd, dd/MM")
+    property string collapsedCalendarFormat: Qt.locale().toString(clock.date ?? new Date(), "dddd, MMMM dd")
     property string uptime: "0h, 0m"
 
     Timer {
