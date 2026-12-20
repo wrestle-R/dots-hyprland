@@ -22,6 +22,20 @@ Singleton {
     property var monitors: []
     property var layers: ({})
 
+    // Older IPC versions occasionally miss a workspace event. Reconcile when quiet.
+    Timer {
+        interval: 10000
+        running: true
+        repeat: true
+        onTriggered: root.updateAll()
+    }
+
+    Timer {
+        id: refreshFrame
+        interval: 16
+        onTriggered: root.updateAll()
+    }
+
     // Convenient stuff
 
     function toplevelsForWorkspace(workspace) {
@@ -89,7 +103,7 @@ Singleton {
         function onRawEvent(event) {
             // console.log("Hyprland raw event:", event.name);
             if (["openlayer", "closelayer", "screencast"].includes(event.name)) return;
-            updateAll()
+            if (!refreshFrame.running) refreshFrame.start()
         }
     }
 
