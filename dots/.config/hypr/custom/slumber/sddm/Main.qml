@@ -20,12 +20,17 @@ Rectangle {
     readonly property color clockInk: wallpaper.status === Image.Ready ? "#183247" : ink
     readonly property color muted: "#c9cdd0"
     readonly property int rowWidth: 460
-    readonly property int rowHeight: 58
-    readonly property int rowGap: 22
-    readonly property int fieldInset: 15
+    readonly property int rowHeight: 64
+    readonly property int rowGap: 14
+    readonly property int fieldInset: 20
     readonly property int fieldFontSize: 20
     readonly property real fit: Math.min(width / 1600, height / 1000)
-    Timer { interval: 1000; running: true; repeat: true; onTriggered: root.now = new Date() }
+    Timer {
+        interval: Math.max(100, 60000 - root.now.getSeconds() * 1000 - root.now.getMilliseconds())
+        running: true
+        repeat: true
+        onTriggered: root.now = new Date()
+    }
 
     function login() {
         if (submitting) return;
@@ -52,27 +57,47 @@ Rectangle {
         transformOrigin: Item.Center
         Canvas {
             id: clockFace
-            x: 945; y: 165; width: 565; height: 115
+            anchors.right: auth.right
+            y: 165; width: auth.width; height: 126
             property string timeText: Qt.formatDateTime(root.now, "hhmm")
             onTimeTextChanged: requestPaint()
             Connections { target: root; function onClockInkChanged() { clockFace.requestPaint(); } }
             onPaint: {
-                const c=getContext("2d"); c.reset(); c.fillStyle=root.clockInk;
-                const maps=["111101101101111","010110010010111","111001111100111","111001111001111","101101111001001","111100111001111","111100111101111","111001001001001","111101111101111","111101111001111"];
-                const unit=height/5;
-                for(let n=0;n<4;n++) {
-                    const digit=Number(timeText[n]); const x=n*width/4;
-                    if(digit===1) { c.fillRect(x+unit,0,unit,unit*4); c.fillRect(x,unit*4,unit*3,unit); c.fillRect(x,0,unit,unit); }
-                    else if(digit===4) { c.fillRect(x,0,unit,unit*2); c.fillRect(x,unit*2,unit*3,unit); c.fillRect(x+unit*2,0,unit,unit*5); }
-                    else { const map=maps[digit]; for(let i=0;i<15;i++) if(map[i]==="1") c.fillRect(x+(i%3)*unit,Math.floor(i/3)*unit,unit,unit); }
+                const c = getContext("2d");
+                c.reset();
+                c.fillStyle = root.clockInk;
+                const digits = ["111101101101111", "010110010010111", "111001111100111",
+                                "111001111001111", "101101111001001", "111100111001111",
+                                "111100111101111", "111001001001001", "111101111101111", "111101111001111"];
+                const unit = height / 5;
+                // Two tight pairs, separated by the same two dots at every minute.
+                const origins = [0, 3 * unit + 16, width - 6 * unit - 16, width - 3 * unit];
+                for (let n = 0; n < 4; ++n) {
+                    const map = digits[Number(timeText[n])];
+                    for (let i = 0; i < 15; ++i) {
+                        if (map[i] === "1")
+                            c.fillRect(origins[n] + i % 3 * unit, Math.floor(i / 3) * unit, unit + 0.4, unit + 0.4);
+                    }
+                }
+                for (const y of [1.5, 3.5]) {
+                    c.beginPath();
+                    c.arc(width / 2, y * unit, unit * 0.35, 0, 2 * Math.PI);
+                    c.fill();
                 }
             }
         }
-        Text { x: 945; y: 310; width: 540; text: Qt.formatDateTime(root.now,"dddd, d MMMM"); color: root.clockInk; font.family: "Noto Sans"; font.pixelSize: 27; horizontalAlignment: Text.AlignRight }
+        Text {
+            anchors.right: auth.right
+            anchors.top: clockFace.bottom
+            anchors.topMargin: 22
+            text: Qt.formatDateTime(root.now, "dddd, d MMMM")
+            color: root.clockInk
+            font.family: "Noto Sans"; font.pixelSize: 25; font.weight: Font.Medium
+        }
         Item {
             id: auth
             objectName: "authControls"
-            x: 1025; y: 560; width: root.rowWidth
+            x: 1025; y: 528; width: root.rowWidth
             height: message.y + message.height
             TextField {
                 id: username
@@ -89,12 +114,7 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
                 leftPadding: root.fieldInset; rightPadding: root.fieldInset
                 enabled: !root.submitting
-                background: Rectangle {
-                    radius: 16
-                    color: username.activeFocus ? "#99142334" : "#69142334"
-                    border.width: username.activeFocus ? 2 : 1
-                    border.color: username.activeFocus ? root.ink : "#a8f8ead7"
-                }
+                background: FieldSurface { focused: username.activeFocus }
                 onAccepted: password.forceActiveFocus()
                 Accessible.name: "Username"
                 KeyNavigation.tab: password
@@ -114,20 +134,20 @@ Rectangle {
                 selectedTextColor: "#172838"
                 font.family: "Noto Sans"; font.pixelSize: root.fieldFontSize
                 verticalAlignment: Text.AlignVCenter
-                leftPadding: root.fieldInset; rightPadding: 104
+                leftPadding: root.fieldInset; rightPadding: 112
                 enabled: !root.submitting
                 onAccepted: root.login()
                 Keys.onEscapePressed: clear()
                 KeyNavigation.tab: reveal
                 Accessible.name: "Password"
-                background: Underline {
+                background: FieldSurface {
                     focused: password.activeFocus
                     lineColor: root.loginError ? "#ffb4a6" : root.ink
                 }
                 Button {
                     id: reveal
                     anchors.right: parent.right
-                    anchors.rightMargin: 51
+                    anchors.rightMargin: 60
                     anchors.verticalCenter: parent.verticalCenter
                     width: 42; height: 42
                     enabled: !root.submitting
@@ -144,7 +164,7 @@ Rectangle {
                 id: signIn
                 objectName: "signInButton"
                 anchors.right: password.right
-                anchors.rightMargin: 3
+                anchors.rightMargin: 10
                 anchors.verticalCenter: password.verticalCenter
                 width: 42; height: 42
                 enabled: !root.submitting
@@ -153,9 +173,11 @@ Rectangle {
                 onClicked: root.login()
                 scale: down ? 0.95 : hovered ? 1.035 : 1
                 Behavior on scale { NumberAnimation { duration: 140 } }
-                contentItem: StrokeIcon { glyph: "arrow"; ink: root.ink }
+                contentItem: StrokeIcon { glyph: "arrow"; ink: "#132b40" }
                 padding: 10
-                background: Rectangle { color: signIn.activeFocus || signIn.hovered ? "#25ffffff" : "transparent"; radius: 4 }
+                background: Rectangle { radius: width / 2; color: signIn.activeFocus || signIn.hovered ? "#ffffff" : root.ink
+                    border.width: signIn.activeFocus ? 3 : 0; border.color: "#7ea4ba"
+                }
             }
             ComboBox {
                 id: session
@@ -171,8 +193,8 @@ Rectangle {
                 KeyNavigation.tab: sleepButton.visible ? sleepButton : restartButton.visible ? restartButton : powerButton.visible ? powerButton : username
                 Accessible.name: "Session"
                 contentItem: Text { text: session.displayText; color: root.ink; font.family: "Noto Sans"; font.pixelSize: root.fieldFontSize; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
-                indicator: StrokeIcon { x: session.width-width-14; anchors.verticalCenter: parent.verticalCenter; width: 19; height: 19; glyph: "down"; ink: root.ink }
-                background: Underline { focused: session.activeFocus }
+                indicator: StrokeIcon { x: session.width-width-22; anchors.verticalCenter: parent.verticalCenter; width: 19; height: 19; glyph: "down"; ink: root.ink }
+                background: FieldSurface { focused: session.activeFocus }
                 delegate: ItemDelegate {
                     required property var model
                     required property int index
@@ -238,25 +260,26 @@ Rectangle {
         padding: 10
         scale: down ? 0.975 : 1
         Behavior on scale { NumberAnimation { duration: 120 } }
-        contentItem: RowLayout {
-            spacing: 11
-            StrokeIcon { width: 19; height: 19; glyph: control.glyph; ink: root.ink }
-            Text { text: control.text; color: root.ink; font.family: "Noto Sans"; font.pixelSize: 14; verticalAlignment: Text.AlignVCenter }
+        contentItem: Item {
+          Row {
+            anchors.centerIn: parent
+            spacing: 9
+            StrokeIcon { anchors.verticalCenter: parent.verticalCenter; width: 19; height: 19; glyph: control.glyph; ink: root.ink }
+            Text { text: control.text; color: root.ink; font.family: "Noto Sans"; font.pixelSize: 16; verticalAlignment: Text.AlignVCenter }
+          }
         }
-        background: Rectangle { radius: height / 2; color: control.hovered ? "#663c4c58" : "#25102437"; border.width: 1; border.color: control.activeFocus ? root.ink : "#708a8b88"; Behavior on color { ColorAnimation { duration: 160 } } }
+        background: Rectangle { radius: height / 2; color: control.hovered ? "#d13c5367" : "#99102437"; border.width: 1; border.color: control.activeFocus ? root.ink : "#708a8b88"; Behavior on color { ColorAnimation { duration: 160 } } }
     }
-    component Underline: Rectangle {
+    component FieldSurface: Rectangle {
         id: surface
         property bool focused: false
         property color lineColor: root.ink
-        color: focused ? "#77142334" : "#42142334"
-        radius: 6
-        Rectangle {
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: surface.focused ? 2 : 1
-            color: surface.lineColor
-        }
+        color: focused ? "#ed122b41" : "#c4193449"
+        border.color: focused ? lineColor : "#60d9e3e4"
+        border.width: focused ? 2 : 1
+        Behavior on color { ColorAnimation { duration: 115 } }
+        Behavior on border.color { ColorAnimation { duration: 115 } }
+        radius: 18
     }
     component StrokeIcon: Canvas {
         property string glyph
