@@ -1,40 +1,70 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
-import Quickshell.Io
 import qs
+import qs.services
 
-// Passive overlay only. Hyprland owns the picker, cancellation and signal delivery.
+// Hyprland owns the picker. Its kill event carries the selected window address.
 Scope {
     id: root
-    property bool armed: false
-    property rect area: Qt.rect(0, 0, 0, 0)
-    property string output: ""
-    signal scatter()
+    property var frames: []
+    property string selected: ""
 
-    GlobalShortcut {
-        name: "armDissolve"
-        onPressed: {
-            if (GlobalStates.screenLocked) return;
-            root.armed = true;
-            expiry.restart();
+    function clear() {
+        expiry.stop();
+        frames = [];
+        selected = "";
+    }
+
+    function arm() {
+        clear();
+        if (GlobalStates.screenLocked) return;
+        const visible = [];
+        for (const source of ToplevelManager.toplevels.values) {
+            const win = HyprlandData.clientForToplevel(source);
+            if (!win?.mapped || win.hidden || !win.workspace || !win.at || !win.size) continue;
+            const monitor = HyprlandData.monitors.find(m => m.id === win.monitor);
+            if (!monitor || !(win.pinned || win.workspace.id === monitor.activeWorkspace?.id ||
+                             win.workspace.id === monitor.specialWorkspace?.id)) continue;
+            // Client and monitor coordinates are already logical, including on scaled outputs.
+            visible.push({source, address: win.address.slice(2), output: monitor.name,
+                x: win.at[0] - monitor.x, y: win.at[1] - monitor.y,
+                w: win.size[0], h: win.size[1]});
         }
+        frames = visible;
+        expiry.restart();
     }
-    Timer { id: expiry; interval: 6000; onTriggered: root.armed = false }
-    Connections {
-        target: GlobalStates
-        function onScreenLockedChanged() { root.armed = false; }
-    }
+
+    GlobalShortcut { name: "armDissolve"; onPressed: root.arm() }
+    GlobalShortcut { name: "cancelDissolve"; onPressed: root.clear() }
     IpcHandler {
         target: "dissolve"
-        function cancel(): void { root.armed = false; }
-        function play(monitor: string, x: int, y: int, w: int, h: int): void {
-            if (!root.armed || GlobalStates.screenLocked || w <= 0 || h <= 0) return;
-            root.output = monitor;
-            root.area = Qt.rect(x, y, w, h);
-            root.scatter();
+        function cancel(): void { root.clear(); }
+    }
+    Timer { id: expiry; interval: 6000; onTriggered: root.clear() }
+    Connections {
+        target: GlobalStates
+        function onScreenLockedChanged() { root.clear(); }
+    }
+    Connections {
+        target: Hyprland
+        enabled: root.frames.length > 0 && !root.selected
+        function onRawEvent(event) {
+            if (event.name !== "closewindow" && event.name !== "kill") return;
+            const frame = root.frames.find(f => f.address === event.data);
+            if (event.name === "closewindow") {
+                if (frame) frame.closed = true;
+                return;
+            }
+            if (!frame || frame.closed || GlobalStates.screenLocked) {
+                root.clear();
+                return;
+            }
+            root.selected = frame.address;
+            expiry.restart();
         }
     }
     Variants {
@@ -42,7 +72,8 @@ Scope {
         delegate: LazyLoader {
             id: overlay
             required property var modelData
-            active: root.armed
+            readonly property var windows: root.frames.filter(f => f.output === modelData.name)
+            active: windows.length > 0
             component: PanelWindow {
                 id: panel
                 screen: overlay.modelData
@@ -53,40 +84,46 @@ Scope {
                 WlrLayershell.layer: WlrLayer.Overlay
                 WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
                 mask: Region {}
-                ScreencopyView {
-                    id: snapshot
-                    anchors.fill: parent
-                    live: false
-                    captureSource: panel.screen
-                }
-                ShaderEffectSource {
-                    id: crop
-                    visible: false
-                    sourceItem: snapshot
-                    hideSource: true
-                    sourceRect: root.area
-                }
-                ShaderEffect {
-                    id: fragments
-                    visible: dissolve.running && panel.screen.name === root.output
-                    x: root.area.x
-                    y: root.area.y
-                    width: root.area.width
-                    height: root.area.height
-                    property var source: crop
-                    property real progress: 0
-                    property vector2d extent: Qt.vector2d(width, height)
-                    fragmentShader: Qt.resolvedUrl("dissolve.frag.qsb")
-                    NumberAnimation on progress {
-                        id: dissolve
-                        running: false
-                        from: 0; to: 1; duration: 370
-                        onFinished: root.armed = false
-                    }
-                    Connections {
-                        target: root
-                        function onScatter() {
-                            if (root.output === panel.screen.name) dissolve.restart();
+
+                Repeater {
+                    model: overlay.windows
+                    delegate: Item {
+                        id: tile
+                        required property var modelData
+                        x: modelData.x
+                        y: modelData.y
+                        width: modelData.w
+                        height: modelData.h
+                        ScreencopyView {
+                            id: snapshot
+                            anchors.fill: parent
+                            live: false
+                            captureSource: tile.modelData.source
+                            onHasContentChanged: if (hasContent) frozen.scheduleUpdate()
+                        }
+                        // Keep this visible but offscreen. Qt must render the texture
+                        // before selection destroys the toplevel.
+                        ShaderEffectSource {
+                            id: frozen
+                            width: tile.width; height: tile.height
+                            x: -tile.x - width - 1
+                            live: false
+                            hideSource: true
+                            sourceItem: snapshot
+                        }
+                        ShaderEffect {
+                            anchors.fill: parent
+                            visible: dissolve.running
+                            property var source: frozen
+                            property real progress: 0
+                            property vector2d extent: Qt.vector2d(width, height)
+                            fragmentShader: Qt.resolvedUrl("dissolve.frag.qsb")
+                            NumberAnimation on progress {
+                                id: dissolve
+                                running: root.selected === tile.modelData.address
+                                from: 0; to: 1; duration: 370
+                                onFinished: root.clear()
+                            }
                         }
                     }
                 }
