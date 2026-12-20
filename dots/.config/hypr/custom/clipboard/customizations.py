@@ -2,6 +2,7 @@
 """Back up desktop configs and check/reapply the clipboard customization."""
 
 import argparse
+import hashlib
 from datetime import datetime, timezone
 import json
 import os
@@ -62,7 +63,8 @@ def plan(config_root):
         if edit.get("exact"):
             if text == after:
                 continue
-            if text not in [before, *edit.get("previous", [])]:
+            if (text not in [before, *edit.get("previous", [])]
+                    and hashlib.sha256(text.encode()).hexdigest() not in edit.get("previousHashes", [])):
                 raise CompatibilityError(f"Upstream integration changed in {relative}; no files were installed.")
             updated[path] = after
             continue
