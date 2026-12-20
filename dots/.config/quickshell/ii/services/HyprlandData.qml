@@ -112,7 +112,10 @@ Singleton {
         command: ["hyprctl", "clients", "-j"]
         stdout: StdioCollector {
             id: clientsCollector
+            property string lastSnapshot: ""
             onStreamFinished: {
+                if (!text || text === lastSnapshot) return;
+                lastSnapshot = text;
                 root.windowList = JSON.parse(clientsCollector.text)
                 let tempWinByAddress = {};
                 for (var i = 0; i < root.windowList.length; ++i) {
@@ -130,7 +133,10 @@ Singleton {
         command: ["hyprctl", "monitors", "-j"]
         stdout: StdioCollector {
             id: monitorsCollector
+            property string lastSnapshot: ""
             onStreamFinished: {
+                if (!text || text === lastSnapshot) return;
+                lastSnapshot = text;
                 root.monitors = JSON.parse(monitorsCollector.text);
             }
         }
@@ -141,7 +147,10 @@ Singleton {
         command: ["hyprctl", "layers", "-j"]
         stdout: StdioCollector {
             id: layersCollector
+            property string lastSnapshot: ""
             onStreamFinished: {
+                if (!text || text === lastSnapshot) return;
+                lastSnapshot = text;
                 root.layers = JSON.parse(layersCollector.text);
             }
         }
@@ -152,7 +161,10 @@ Singleton {
         command: ["hyprctl", "workspaces", "-j"]
         stdout: StdioCollector {
             id: workspacesCollector
+            property string lastSnapshot: ""
             onStreamFinished: {
+                if (!text || text === lastSnapshot) return;
+                lastSnapshot = text;
                 var rawWorkspaces = JSON.parse(workspacesCollector.text);
                 // Filter out invalid workspace ids (e.g. lock-screen temp workspace 2147483647 - N)
                 root.workspaces = rawWorkspaces.filter(ws => ws.id >= 1 && ws.id <= 100);
@@ -172,7 +184,10 @@ Singleton {
         command: ["hyprctl", "activeworkspace", "-j"]
         stdout: StdioCollector {
             id: activeWorkspaceCollector
+            property string lastSnapshot: ""
             onStreamFinished: {
+                if (!text || text === lastSnapshot) return;
+                lastSnapshot = text;
                 root.activeWorkspace = JSON.parse(activeWorkspaceCollector.text);
             }
         }
