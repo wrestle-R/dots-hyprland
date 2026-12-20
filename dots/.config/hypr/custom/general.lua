@@ -20,3 +20,5 @@ motion("border", 1.65)
 motion("workspaces", 2.15, "slide")
 motion("specialWorkspaceIn", 2.0, "slidevert")
 motion("specialWorkspaceOut", 1.4, "slidevert", "quickExit")
+
+require("custom.dissolve")
