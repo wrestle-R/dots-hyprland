@@ -1,0 +1,122 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Widgets
+import qs
+import qs.services
+import qs.modules.common
+import qs.modules.common.widgets
+
+ColumnLayout {
+    id: drawer
+    spacing: 6
+    signal returnToSearch()
+    property bool expanded: false
+    readonly property int columns: Math.max(3, Math.floor(width / 91))
+    readonly property var quickApps: {
+        const preferred = [...Config.options.dock.pinnedApps, "zen", "t3code",
+            "com.microsoft.VSCode", "io.github.wrestleR.SpotifyTui", "local.hyprland.camera"];
+        const installed = new Map(AppSearch.list.map(app => [app.id, app]));
+        return [...new Set(preferred)].map(id => installed.get(id)).filter(Boolean).slice(0, columns);
+    }
+    function focusGrid() {
+        if (!grid.count) return;
+        grid.currentIndex = 0;
+        grid.forceActiveFocus();
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: 10
+        StyledText {
+            Layout.fillWidth: true
+            text: drawer.expanded ? Translation.tr("Applications") : Translation.tr("Quick launch")
+            color: Appearance.colors.colSubtext
+            font.pixelSize: Appearance.font.pixelSize.small
+            font.weight: Font.Medium
+        }
+        RippleButton {
+            id: browse
+            implicitWidth: label.implicitWidth + 22
+            implicitHeight: 30
+            buttonRadius: 15
+            colBackground: Appearance.colors.colLayer1
+            Accessible.name: caption.text
+            onClicked: {
+                drawer.expanded = !drawer.expanded;
+                grid.positionViewAtBeginning();
+                drawer.returnToSearch();
+            }
+            contentItem: RowLayout {
+                id: label
+                spacing: 4
+                StyledText {
+                    id: caption
+                    Layout.leftMargin: 10
+                    text: drawer.expanded ? Translation.tr("Back") : Translation.tr("All apps")
+                    font.pixelSize: Appearance.font.pixelSize.small
+                }
+                MaterialSymbol {
+                    Layout.rightMargin: 8
+                    iconSize: 17
+                    text: drawer.expanded ? "expand_less" : "apps"
+                }
+            }
+        }
+    }
+    GridView {
+        id: grid
+        Layout.fillWidth: true
+        implicitHeight: drawer.expanded ? Math.min(4, Math.ceil(count / drawer.columns)) * cellHeight : cellHeight
+        cellWidth: width / drawer.columns
+        cellHeight: 86
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        model: drawer.expanded ? Array.from(AppSearch.list).sort((a,b) => a.name.localeCompare(b.name)) : drawer.quickApps
+        Keys.onUpPressed: {
+            if (currentIndex < drawer.columns) drawer.returnToSearch();
+            else moveCurrentIndexUp();
+        }
+        Keys.onReturnPressed: currentItem?.clicked()
+        Keys.onEnterPressed: currentItem?.clicked()
+        delegate: RippleButton {
+            id: tile
+            required property var modelData
+            width: grid.cellWidth
+            height: grid.cellHeight
+            buttonRadius: 17
+            colBackground: grid.activeFocus && GridView.isCurrentItem ? Appearance.colors.colPrimaryContainer : "transparent"
+            colBackgroundHover: Appearance.colors.colLayer1Hover
+            Accessible.name: modelData.name
+            onClicked: {
+                GlobalStates.overviewOpen = false;
+                if (modelData.runInTerminal)
+                    Quickshell.execDetached([Config.options.apps.terminal, "-e", ...modelData.command]);
+                else modelData.execute();
+            }
+            contentItem: Column {
+                topPadding: 9
+                spacing: 6
+                IconImage {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    implicitSize: 42
+                    source: tile.modelData.icon.startsWith("/") ? "file://" + tile.modelData.icon
+                        : Quickshell.iconPath(tile.modelData.icon, "application-x-executable")
+                    scale: tile.down ? 0.94 : tile.hovered ? 1.09 : 1
+                    Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                }
+                StyledText {
+                    width: tile.width - 8
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    text: tile.modelData.id === "com.microsoft.VSCode" ? "VS Code" : tile.modelData.name
+                    textFormat: Text.PlainText
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    StyledToolTip { visible: tile.hovered && parent.truncated; text: tile.modelData.name }
+                }
+            }
+        }
+    }
+}
