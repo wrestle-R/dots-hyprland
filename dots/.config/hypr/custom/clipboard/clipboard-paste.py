@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Paste one cliphist item into the window captured before opening the picker."""
+"""Paste cliphist items into the window captured before opening the picker."""
 
 import argparse
 import fcntl
@@ -8,12 +8,14 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
+import socket
 import subprocess
 import sys
 import time
 
 
-ADDRESS = re.compile(r"0x[0-9a-fA-F]+\Z")
+ADDRESS = re.compile(r"0x[1-9a-f][0-9a-f]{0,15}\Z")
 TERMINAL = re.compile(
     r"(^|[._-])(kitty|alacritty|foot(client)?|wezterm|ghostty|konsole|terminal|"
     r"gnome-terminal|xfce4-terminal|qterminal|tilix|terminator|termite|"
@@ -45,9 +47,10 @@ def valid_target(target):
         isinstance(target, dict)
         and isinstance(target.get("address"), str)
         and ADDRESS.fullmatch(target["address"])
-        and isinstance(target.get("pid"), int)
-        and target["pid"] > 0
-        and target.get("stableId") is not None
+        and type(target.get("pid")) is int
+        and 0 < target["pid"] <= 2147483647
+        and isinstance(target.get("stableId"), str)
+        and re.fullmatch(r"[0-9a-f]{1,16}", target["stableId"]) is not None
     )
 
 
@@ -64,11 +67,55 @@ def find_target(target):
     raise PasteError("The original window has closed. The item is copied; paste it manually.")
 
 
-def paste_keys(window):
+def paste_mods(window):
     terminal = any(TERMINAL.search(window.get(key, "")) for key in ("class", "initialClass"))
-    # Linux input codes: left Ctrl=29, left Shift=42, V=47. No Enter/Return event.
-    return (["29:1", "42:1", "47:1", "47:0", "42:0", "29:0"] if terminal
-            else ["29:1", "47:1", "47:0", "29:0"])
+    return "CTRL SHIFT" if terminal else "CTRL"
+
+
+def deliver(target, window):
+    if not valid_target(target) or not same_window(window, target):
+        raise PasteError("Invalid paste destination. Paste manually.")
+    # Eval returns "ok" even for a false Lua result. Only acknowledge a successful
+    # address-bound dispatch, in the same compositor callback as the final checks.
+    receipt = secrets.token_hex(16)
+    command = f"""
+local w = hl.get_active_window()
+if not w or not w.active or not w.mapped or not w.visible or w.hidden or not w.accepts_input
+   or w.address ~= "{target['address']}" or w.pid ~= {target['pid']}
+   or w.stable_id ~= "{target['stableId']}" then return end
+for _, layer in ipairs(hl.get_layers()) do
+    if layer.mapped and (layer.namespace == "quickshell:overview"
+        or layer.namespace == "quickshell:wStartMenu") then return end
+end
+local result = hl.dispatch(hl.dsp.send_shortcut({{
+    window = "address:{target['address']}", mods = "{paste_mods(window)}", key = "v"
+}}))
+if result.ok == true then hl.dispatch(hl.dsp.event("{receipt}")) end
+"""
+    path = Path(os.environ["XDG_RUNTIME_DIR"]) / "hypr" / os.environ["HYPRLAND_INSTANCE_SIGNATURE"] / ".socket2.sock"
+    try:
+        with socket.socket(socket.AF_UNIX) as events:
+            events.settimeout(0.5)
+            events.connect(str(path))
+            run(["hyprctl", "eval", command], capture_output=True)
+            # One short-lived reader, bounded even if events arrive continuously.
+            expected = b"custom>>" + receipt.encode()
+            deadline = time.monotonic() + 0.5
+            pending = b""
+            for _ in range(64):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                events.settimeout(remaining)
+                chunk = events.recv(4096)
+                if not chunk:
+                    break
+                *lines, pending = (pending + chunk).split(b"\n")
+                if expected in lines:
+                    return
+    except (OSError, PasteError):
+        pass
+    raise PasteError("Could not confirm automatic paste. Item copied. Check the destination before pasting manually.")
 
 
 def overview_visible():
@@ -89,8 +136,7 @@ def wait_for_target(target):
             raise PasteError("The clipboard is still open. The item is copied; paste it manually.")
         time.sleep(0.025)
     find_target(target)
-    command = 'hl.dispatch(hl.dsp.focus({window = "address:' + target["address"] + '"}))'
-    run(["hyprctl", "eval", command], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Let the compositor return focus naturally. Do not steal it from another client.
     while not same_window(hypr("activewindow"), target):
         if time.monotonic() >= deadline:
             raise PasteError("Could not focus the original window. The item is copied; paste it manually.")
@@ -114,8 +160,7 @@ def paste(entry_id, target):
         raise PasteError("Invalid clipboard item.")
     run(["wl-copy"], input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     window = wait_for_target(target)
-    run(["ydotool", "key", "-d", "12", *paste_keys(window)],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deliver(target, window)
 
 
 def notify(message):
@@ -130,6 +175,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("entry_id")
     parser.add_argument("target", help="JSON window identity; never clipboard content")
+    parser.add_argument("remaining_ids", nargs="*", help="Additional Superpaste items in delivery order")
     args = parser.parse_args()
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
@@ -149,6 +195,9 @@ def main():
             except ValueError as error:
                 raise PasteError("Invalid original window identity.") from error
             paste(args.entry_id, target)
+            for entry_id in args.remaining_ids:
+                time.sleep(0.05)
+                paste(entry_id, target)
     except PasteError as error:
         notify(str(error))
         print(str(error), file=sys.stderr)

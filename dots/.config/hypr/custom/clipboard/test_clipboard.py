@@ -29,14 +29,45 @@ class PasteTests(unittest.TestCase):
     def test_terminal_shortcuts_do_not_include_enter(self):
         for app in ("kitty", "Alacritty", "footclient", "org.wezfurlong.wezterm", "org.gnome.Terminal", "org.kde.konsole"):
             with self.subTest(app=app):
-                keys = paste.paste_keys({"class": app, "initialClass": ""})
-                self.assertIn("42:1", keys)
-                self.assertEqual(keys[-1], "29:0")
-                self.assertFalse(any(key.split(":")[0] in ("28", "96") for key in keys))
+                keys = paste.paste_mods({"class": app, "initialClass": ""})
+                self.assertEqual(keys, "CTRL SHIFT")
+
+    def test_invalid_lua_fields_do_not_reach_dispatch(self):
+        for field, value in (("pid", True), ("pid", -1), ("pid", 2**40),
+                             ("address", "0x0"), ("address", '0x1"'), ("stableId", 5),
+                             ("stableId", "A"), ("stableId", 'a"; error()'), ("stableId", "a\n")):
+            target = dict(TARGET, **{field: value})
+            with self.subTest(field=field, value=value), patch.object(paste, "run") as run:
+                with self.assertRaises(paste.PasteError):
+                    paste.deliver(target, target)
+                run.assert_not_called()
+
+    def test_eval_success_without_dispatch_receipt_is_not_delivery(self):
+        from unittest.mock import MagicMock
+        sock = MagicMock()
+        sock.return_value.__enter__.return_value.recv.return_value = b""
+        with patch.object(paste.socket, "socket", sock), patch.object(paste, "run") as run, \
+             patch.dict(paste.os.environ, XDG_RUNTIME_DIR="/fixture", HYPRLAND_INSTANCE_SIGNATURE="test"):
+            run.return_value.stdout = b"ok"
+            with self.assertRaises(paste.PasteError):
+                paste.deliver(TARGET, TARGET)
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_args.args[0][:2], ["hyprctl", "eval"])
+
+    def test_only_matching_dispatch_receipt_confirms_delivery(self):
+        with patch.object(paste.socket, "socket") as sock, patch.object(paste, "run") as run, \
+             patch.object(paste.secrets, "token_hex", return_value="abc"), \
+             patch.dict(paste.os.environ, XDG_RUNTIME_DIR="/fixture", HYPRLAND_INSTANCE_SIGNATURE="test"):
+            events = sock.return_value.__enter__.return_value
+            events.recv.side_effect = [b"custom>>wrong\ncustom>>a", b"bc\n"]
+            paste.deliver(TARGET, TARGET)
+            self.assertEqual(events.recv.call_count, 2)
+            self.assertEqual(run.call_count, 1)
+            self.assertIn('window = "address:0x123", mods = "CTRL SHIFT", key = "v"', run.call_args.args[0][2])
 
     def test_browser_and_title_do_not_select_terminal_shortcut(self):
-        keys = paste.paste_keys({"class": "zen", "title": "Terminal documentation"})
-        self.assertEqual(keys, ["29:1", "47:1", "47:0", "29:0"])
+        keys = paste.paste_mods({"class": "zen", "title": "Terminal documentation"})
+        self.assertEqual(keys, "CTRL")
 
     def test_reused_address_is_not_original_window(self):
         with patch.object(paste, "hypr", return_value=[dict(TARGET, stableId="b")]):
@@ -57,12 +88,12 @@ class PasteTests(unittest.TestCase):
 
     def test_decode_bytes_pass_unchanged_and_only_paste_keys_are_sent(self):
         data = b"hello\n$(never-a-shell)\x00\xff"
-        with patch.object(paste, "run") as run, patch.object(paste, "wait_for_target", return_value=TARGET):
+        with patch.object(paste, "run") as run, patch.object(paste, "wait_for_target", return_value=TARGET), patch.object(paste, "deliver") as deliver:
             run.return_value.stdout = data
             paste.paste("123", TARGET)
         self.assertEqual(run.call_args_list[1].kwargs["input"], data)
-        self.assertEqual(run.call_args_list[2].args[0],
-                         ["ydotool", "key", "-d", "12", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"])
+        deliver.assert_called_once_with(TARGET, TARGET)
+        self.assertEqual(run.call_count, 2)
 
     def test_closed_destination_leaves_copy_without_sending_keys(self):
         with patch.object(paste, "run") as run, patch.object(paste, "wait_for_target", side_effect=paste.PasteError("closed")):
@@ -86,7 +117,6 @@ class PasteTests(unittest.TestCase):
                     listing = subprocess.run(["cliphist", "-db-path", db, "list"], capture_output=True, check=True).stdout
                     entry_id = listing.splitlines()[0].split(b"\t", 1)[0].decode()
                     copied = []
-                    injected = []
 
                     def execute(argv, **kwargs):
                         if argv == ["cliphist", "decode"]:
@@ -94,16 +124,13 @@ class PasteTests(unittest.TestCase):
                         if argv == ["wl-copy"]:
                             copied.append(kwargs["input"])
                             return subprocess.CompletedProcess(argv, 0)
-                        if argv[0] == "ydotool":
-                            injected.append(argv)
-                            return subprocess.CompletedProcess(argv, 0)
                         self.fail(f"Unexpected command: {argv[0]}")
 
                     with patch.object(paste, "run", side_effect=execute), \
-                         patch.object(paste, "wait_for_target", return_value=TARGET):
+                         patch.object(paste, "wait_for_target", return_value=TARGET), patch.object(paste, "deliver") as deliver:
                         paste.paste(entry_id, TARGET)
                     self.assertEqual(copied, [sample])
-                    self.assertEqual(len(injected), 1)
+                    deliver.assert_called_once_with(TARGET, TARGET)
 
     def test_both_picker_layers_block_paste(self):
         for namespace in ("quickshell:overview", "quickshell:wStartMenu"):

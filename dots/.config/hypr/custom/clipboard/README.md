@@ -54,9 +54,13 @@ can override its location (used only for isolated tests here).
 3. Click a result, or press and release Enter after choosing it with Up/Down.
 4. Hide the layer, decode only the selected cliphist ID and copy its bytes using
    `wl-copy`.
-5. Wait for the clipboard layer to disappear. Check that the original window
-   still exists, restore its focus, and verify focus again before sending keys.
-6. Send Ctrl+V for ordinary apps or Ctrl+Shift+V for known terminal window classes.
+5. Wait for the layer to disappear and focus to return to the original window.
+6. Hyprland checks the active window’s address, PID, stable ID, visibility and
+   input state together with both picker layers. In the same Lua callback it
+   sends Ctrl+V or Ctrl+Shift+V directly to that address.
+7. A one-use IPC event confirms the dispatch. If confirmation fails, check the
+   destination before pasting manually. The helper never retries the shortcut.
+   Superpaste repeats these checks for each item and stops on the first failure.
 
 No Enter/Return is synthesized and clipboard content is never interpolated into
 a shell command. Holding Enter keeps the picker open until release. Missing
@@ -86,10 +90,9 @@ button stays disabled, even if saved pins remain in the list. A failed wipe
 shows a notification instead of reporting success. Clearing does not unpin items
 or delete their independent saved originals.
 
-Runtime requirements: the existing Hyprland Lua setup, QuickShell, Python 3,
-`cliphist`, `wl-copy`, `ydotool`, a working ydotool daemon/socket and `notify-send`.
-These were already installed on this machine. The focus dispatch uses Hyprland's
-[Lua dispatch API](https://wiki.hypr.land/Configuring/Basics/Dispatchers/).
+The picker uses Hyprland’s Lua `send_shortcut` and event socket, QuickShell,
+Python 3, `cliphist`, `wl-copy` and `notify-send`. Automatic paste was tested
+with Hyprland 0.57.2 and disposable Wayland and XWayland windows.
 
 ## Files and source copies
 
@@ -99,58 +102,29 @@ These were already installed on this machine. The focus dispatch uses Hyprland's
   installed alongside the paste helper. Pinning decodes the original from
   cliphist; pasted pins are read from their saved files instead of a history ID.
 - `clipboard-integration.json`: supported original, previous and current versions
-  of the six integrated QuickShell files, stored separately from upstream source.
+  of the ten integrated QuickShell files, stored separately from upstream source.
 - `customizations.py`: read-only compatibility check, backup, installation and restore.
 - `test_clipboard.py`: window guards, terminal shortcuts, idempotency, failure
   rollback and restore tests.
 
-This directory is the rebuild record in `~/Desktop/code/Linux/End-4/clipboard/`.
-An identical package is stored in
-`~/Desktop/dots-hyprland/dots/.config/hypr/custom/clipboard/`, with the helper also
-in that repository's `dots/.config/hypr/custom/scripts/`. The six upstream
-QuickShell files in the dotfiles repo remain untouched. Installation applies
-the checked integration only to the live config, reducing upstream merge
-conflicts. Exact supported file versions allow upgrading the earlier paste-only
-installation without stacking duplicate changes. Unknown upstream or personal
-edits stop installation before writes, even when they look unrelated; update
-the integration deliberately instead of replacing those edits. Compatibility
-with an arbitrary future upstream version is not assumed.
+The dotfiles checkout keeps the original QuickShell files. The installer checks
+each file against known versions before applying the integration. If you have
+local edits, reconcile them first. The runtime copy of the paste helper also
+lives in `dots/.config/hypr/custom/scripts/`.
 
 ## Recreate after reinstall
 
-Install the upstream dotfiles and the runtime dependencies first. Restore the
-other custom device settings from this Linux repository. From the Linux repo:
+Run these commands from the dots-hyprland checkout after installing the shell.
 
 ```bash
-python3 End-4/clipboard/customizations.py check
-python3 End-4/clipboard/customizations.py install
+python3 dots/.config/hypr/custom/clipboard/customizations.py check
+python3 dots/.config/hypr/custom/clipboard/customizations.py install
 ```
 
-Alternatively, after restoring the dotfiles repository's custom folder:
-
-```bash
-python3 ~/.config/hypr/custom/clipboard/customizations.py check
-python3 ~/.config/hypr/custom/clipboard/customizations.py install
-```
-
-The installer is idempotent. If already installed, it does not rewrite files or
-create another snapshot. It checks all supported file versions before writing, backs up current
-configs, checks for edits made during backup, then atomically replaces each file.
-A write failure restores the files it already changed. Installation does not
-fetch, merge, install packages or reload the desktop automatically.
-
-QuickShell normally reloads when watched QML changes. If needed, trigger reload
-after a successful install and review the loaded configuration:
-
-```bash
-touch ~/.config/quickshell/ii/shell.qml
-qs -c ii log --tail 40
-hyprctl configerrors
-```
-
-Check for `Configuration Loaded` and resolve new errors before continuing.
-If no `ii` instance is running, use the existing desktop launch method or
-`qs --daemonize --config ii`. Do not start duplicate shell instances.
+The installer backs up changed files and checks for edits made during backup.
+Rerunning it leaves matching files alone. QuickShell normally reloads when QML
+changes. Check `qs -c ii log --tail 40` for `Configuration Loaded` and run
+`hyprctl configerrors` before continuing.
 
 ## Backup, update and rollback
 
@@ -159,9 +133,9 @@ Never delete `~/.config/hypr/custom` to make an update proceed. Check both the
 merged repository and the live installed config before applying the integration.
 
 ```bash
-python3 End-4/clipboard/customizations.py backup
-python3 End-4/clipboard/customizations.py check --config-root ~/Desktop/dots-hyprland/dots/.config
-python3 End-4/clipboard/customizations.py check
+python3 dots/.config/hypr/custom/clipboard/customizations.py backup
+python3 dots/.config/hypr/custom/clipboard/customizations.py check --config-root ~/Desktop/dots-hyprland/dots/.config
+python3 dots/.config/hypr/custom/clipboard/customizations.py check
 ```
 
 Snapshots live outside Git in `~/.local/state/hypr-customization-backups/`, with
@@ -173,7 +147,7 @@ history, home directories, package versions or all desktop application settings.
 Restore uses the exact snapshot directory printed by `backup`:
 
 ```bash
-python3 End-4/clipboard/customizations.py restore --backup /absolute/path/to/saved-snapshot
+python3 dots/.config/hypr/custom/clipboard/customizations.py restore --backup /absolute/path/to/saved-snapshot
 hyprctl reload config-only
 hyprctl configerrors
 touch ~/.config/quickshell/ii/shell.qml
@@ -187,8 +161,8 @@ before reloading. Restore does not downgrade packages or reset Git.
 ## Verification
 
 ```bash
-python3 -m unittest discover -s End-4/clipboard -p 'test_*.py'
-python3 End-4/clipboard/customizations.py check
+python3 -m unittest discover -s dots/.config/hypr/custom/clipboard -p 'test_*.py'
+python3 dots/.config/hypr/custom/clipboard/customizations.py check
 ```
 
 Implementation checks on 2026-10-26 include 22 Python tests and an isolated
