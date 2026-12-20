@@ -35,7 +35,11 @@ def engine():
     manifest=json.loads((HERE/'models.json').read_text())
     for entry in manifest.values():
         path=DATA/'models'/entry['file']
-        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=entry['sha256']:
+        if not path.is_file():
+            raise RuntimeError('OCR model missing or damaged. Run the documented OCR setup again.')
+        with path.open('rb') as model:
+            digest = hashlib.file_digest(model, 'sha256').hexdigest()
+        if digest != entry['sha256']:
             raise RuntimeError('OCR model missing or damaged. Run the documented OCR setup again.')
     def offline(*args,**kwargs):raise RuntimeError('A dependency attempted a download. Re-run OCR setup; captures run offline.')
     DownloadFile.run=staticmethod(offline)
@@ -66,18 +70,20 @@ def engine():
 def prepare(image):
     import numpy as np
     import cv2
-    array=np.asarray(image.convert('RGB'))
+    array=np.asarray(image if image.mode == 'RGB' else image.convert('RGB'))
     gray=cv2.cvtColor(array,cv2.COLOR_RGB2GRAY)
     # Complement genuinely dark screenshots; preserve antialiasing and colours.
     dark=float(np.median(gray))<90 and 0.002<float(np.mean(gray>160))<0.45
-    if dark:array=255-array
-    return np.ascontiguousarray(array[:,:,::-1]),{'inverted_dark':dark}
+    bgr=cv2.cvtColor(array,cv2.COLOR_RGB2BGR)
+    if dark:cv2.bitwise_not(bgr,dst=bgr)
+    return bgr,{'inverted_dark':dark}
 
 
 def ink_edges(array,boxes):
     """Refine box padding for layout only; recognition pixels are never thresholded."""
     import numpy as np
     import cv2
+    if not boxes:return []
     gray=cv2.cvtColor(array,cv2.COLOR_BGR2GRAY)
     edges=[]
     for box in boxes:
