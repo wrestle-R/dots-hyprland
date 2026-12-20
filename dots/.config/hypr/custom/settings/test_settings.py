@@ -139,6 +139,16 @@ class InstallTests(unittest.TestCase):
         self.options.parent.mkdir(parents=True)
         self.options.write_text(json.dumps({'policies': {'ai': 1, 'weeb': 0}, 'unrelated': {'nested': 'preserve me'}}))
 
+    def test_intact_hook_can_precede_other_shortcuts(self):
+        installer.install(self.root, self.backups)
+        original = self.keybinds.read_text()
+        self.keybinds.write_text(original + '\nhl.bind("SUPER + Space", function() end)\n')
+        self.assertEqual(installer.plan(self.root), [])
+        for changed in (original + original, original.replace('dofile(settingsShortcuts)', 'return')):
+            self.keybinds.write_text(changed)
+            with self.assertRaises(installer.CompatibilityError):
+                installer.plan(self.root)
+
     def test_idempotency_config_preservation_and_restore(self):
         original = self.keybinds.read_bytes()
         installer.install(self.root, self.backups)

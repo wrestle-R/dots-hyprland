@@ -87,7 +87,7 @@ def plan(config_root):
             'if is_file_exists(settingsShortcuts) then dofile(settingsShortcuts) end\n')
     if marker not in text:
         changes.append((keybinds, old, (text + hook).encode()))
-    elif not text.endswith(hook):
+    elif text.count(marker) != 1 or hook not in text:
         raise CompatibilityError("The shortcut integration hook changed; review it before reinstalling.")
     settings = config_root / "illogical-impulse/config.json"
     old = settings.read_bytes() if settings.exists() else None
