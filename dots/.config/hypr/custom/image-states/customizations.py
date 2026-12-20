@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install distinct image/app placeholders with exact-version checks and rollback."""
 import argparse
+import hashlib
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -14,7 +15,7 @@ def plan(root):
     for item in json.loads((HERE / 'integration.json').read_text()):
         path = root / item['path']
         old = path.read_bytes()
-        if old == item['after'].encode():
+        if old == item['after'].encode() or hashlib.sha256(old).hexdigest() in item.get('compatibleHashes', []):
             continue
         if old not in [value.encode() for value in [item['before'], *item.get('previous', [])]]:
             raise RuntimeError(f'Changed upstream/custom file; review required: {path}')
