@@ -10,7 +10,7 @@ Rectangle {
 
     property bool show: false
     default property alias contentData: contentColumn.data
-    property real backgroundHeight: dialogBackground.implicitHeight
+    property real backgroundHeight: contentColumn.implicitHeight + dialogBackground.radius * 2
     property real backgroundWidth: 350
     property real backgroundAnimationMovementDistance: 24
     
@@ -30,7 +30,7 @@ Rectangle {
 
     onShowChanged: {
         dialogBackgroundHeightAnimation.easing.bezierCurve = (show ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel)
-        dialogBackground.implicitHeight = show ? backgroundHeight : 0
+        dialogBackground.implicitHeight = show ? Math.min(root.height - 16, backgroundHeight) : 0
     }
 
     radius: Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1
@@ -58,11 +58,7 @@ Rectangle {
         implicitHeight: contentColumn.implicitHeight + dialogBackground.radius * 2
         Behavior on implicitHeight {
             NumberAnimation {
-                id: dialogBackground
-        clip: true
-        transformOrigin: Item.Top
-        scale: root.show ? 1 : 0.94
-        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }HeightAnimation
+                id: dialogBackgroundHeightAnimation
                 duration: 180
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
