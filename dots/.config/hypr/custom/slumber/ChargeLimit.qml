@@ -15,7 +15,12 @@ Singleton {
     property string explanation: ""
     property string error: ""
     property bool busy: setter.running
-    function refresh() { if (!reader.running) reader.running = true; }
+    property bool panelExpanded: false
+    property bool pendingRefresh: false
+    function refresh() {
+        if (reader.running) pendingRefresh = true;
+        else reader.running = true;
+    }
     function apply(on) {
         if (setter.running || !supported) return;
         error = "";
@@ -24,13 +29,23 @@ Singleton {
     }
     Timer {
         interval: 15000
-        running: GlobalStates.sidebarRightOpen
+        running: GlobalStates.sidebarRightOpen && root.panelExpanded
         triggeredOnStart: true
         repeat: true
         onTriggered: root.refresh()
     }
     Process {
         id: reader
+        onExited: code => {
+            if (code !== 0) {
+                root.supported = false;
+                root.statusLabel = "Battery status unavailable";
+            }
+            if (root.pendingRefresh) {
+                root.pendingRefresh = false;
+                Qt.callLater(root.refresh);
+            }
+        }
         command: ["python3", Quickshell.shellPath("services/slumber_backend.py"), "battery-status"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -43,7 +58,7 @@ Singleton {
                     root.explanation=battery ? battery.explanation : "";
                     if (battery && !root.initialized) { root.requested=battery.preferred; root.initialized=true; }
                 }
-                catch (e) { root.supported = false; }
+                catch (e) { root.supported = false; root.statusLabel = "Battery status unavailable"; }
             }
         }
     }
