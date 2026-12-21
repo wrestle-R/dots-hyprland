@@ -53,11 +53,10 @@ Singleton {
     }
 
     function hasActive(element) {
-        return element?.activeFocus || Array.from(
-            element?.children
-        ).some(
-            (child) => hasActive(child)
-        );
+        // A closing window can lose its content item before the grab is released.
+        // Qt already tracks the active item, including descendants of focus scopes.
+        const window = element?.Window.window;
+        return !!window?.activeFocusItem;
     }
 
     HyprlandFocusGrab {
