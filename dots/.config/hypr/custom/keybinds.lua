@@ -1,7 +1,6 @@
 hl.bind("CTRL+SUPER+ALT+Slash", hl.dsp.exec_cmd("xdg-open ~/.config/hypr/custom/keybinds.lua"), {description = "Edit user keybinds"})
 
 hl.unbind("SUPER + B")
-hl.bind("SUPER + B", hl.dsp.exec_cmd("brave-origin-nightly"), {description = "Brave Nightly"})
 
 hl.bind("mouse:275", hl.dsp.focus({workspace = "e-1"}))
 hl.bind("mouse:276", hl.dsp.focus({workspace = "e+1"}))
@@ -36,7 +35,6 @@ hl.bind("SUPER + mouse_down", function() end)
 hl.bind("SUPER + H", hl.dsp.exec_cmd("~/.local/bin/hyprtrack-desktop.AppImage"))
 
 hl.unbind("SUPER + R")
-hl.bind("SUPER + R", hl.dsp.exec_cmd("env -u ELECTRON_RUN_AS_NODE GDK_BACKEND=x11 gtk-launch Cap"), {description = "Cap"})
 
 -- Preferred browser
 hl.unbind("SUPER + W")
