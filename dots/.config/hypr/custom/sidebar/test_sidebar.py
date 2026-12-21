@@ -165,6 +165,30 @@ class InstallationTests(unittest.TestCase):
             installer.install(self.root, self.backups)
         self.assertEqual(self.content.read_text(), self.edit["before"])
 
+    def test_retirement_requires_a_migrated_launcher_and_known_files(self):
+        from unittest.mock import patch
+        import hashlib
+        shell = self.root / "quickshell/ii"
+        service = shell / "services/Todo.qml"
+        service.parent.mkdir(exist_ok=True)
+        launcher = service.with_name("LauncherSearch.qml")
+        launcher.write_text("Todo.addTask(args)")
+        service.write_bytes(b"legacy")
+        with self.assertRaises(installer.CompatibilityError):
+            installer.install(self.root, self.backups)
+        launcher.write_text("updated")
+        with self.assertRaises(installer.CompatibilityError):
+            installer.install(self.root, self.backups)
+        original = Path.read_text
+        def read(path, *args, **kwargs):
+            if path.name == "retired.json":
+                return '{"quickshell/ii/services/Todo.qml":["' + hashlib.sha256(b"legacy").hexdigest() + '"]}'
+            return original(path, *args, **kwargs)
+        with patch.object(Path, "read_text", read):
+            installer.install(self.root, self.backups)
+            self.assertFalse(service.exists())
+            self.assertEqual(installer.plan(self.root), [])
+
     def test_partial_write_failure_rolls_back(self):
         from unittest.mock import patch
         original = installer.write_atomic

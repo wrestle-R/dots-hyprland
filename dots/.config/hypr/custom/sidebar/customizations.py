@@ -86,9 +86,27 @@ def plan(config_root):
         if text not in [edit["before"], *edit.get("previous", [])]:
             raise CompatibilityError(f"Upstream integration changed in {relative}; no files were installed.")
         changes.append((path, old, edit["after"].encode()))
+    # Upgrade callers before retiring their old components. Keep the independent
+    # clipboard launcher under its own installer and refuse partial migrations.
+    launcher = config_root / "quickshell/ii/services/LauncherSearch.qml"
+    if launcher.is_file() and "Todo.addTask" in launcher.read_text():
+        raise CompatibilityError("Install the matching clipboard integration before retiring To Do.")
+    for relative, digest in json.loads((HERE / "sidebar-upgrades.json").read_text()).items():
+        path = config_root / relative
+        if path.is_symlink() or not path.resolve().is_relative_to(config_root.resolve()):
+            raise CompatibilityError(f"Unsafe upgrade path: {relative}")
+        if not path.exists():
+            continue
+        new = (HERE / "upgrades" / path.name).read_bytes()
+        old = path.read_bytes()
+        if new == old:
+            continue
+        if hashlib.sha256(old).hexdigest() != digest:
+            raise CompatibilityError(f"Edited sidebar dependency: {relative}")
+        changes.append((path, old, new))
     for relative, hashes in json.loads((HERE / "retired.json").read_text()).items():
         path = config_root / relative
-        if path.is_symlink() or (path.exists() and not path.is_file()):
+        if path.is_symlink() or not path.resolve().is_relative_to(config_root.resolve()) or (path.exists() and not path.is_file()):
             raise CompatibilityError(f"Unexpected retired asset: {relative}")
         if not path.exists():
             continue
