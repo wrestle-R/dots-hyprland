@@ -24,7 +24,7 @@ Item {
     PagePlaceholder {
         shown: Notifications.list.length === 0
         icon: "notifications_active"
-        description: Translation.tr("Nothing")
+        description: Translation.tr("No notifications")
         shape: MaterialShape.Shape.Ghostish
         descriptionHorizontalAlignment: Text.AlignHCenter
     }
@@ -54,7 +54,7 @@ Item {
             Layout.fillWidth: false
             buttonIcon: "delete_sweep"
             onClicked: () => {
-                Notifications.discardAllNotifications()
+                Notifications.clearWithAnimation()
             }
         }
     }

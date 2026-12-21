@@ -53,9 +53,8 @@ Item { // Notification item area
             target: background.anchors
             property: "leftMargin"
             to: (root.width + root.dismissOvershoot) * (destroyAnimation.left ? -1 : 1)
-            duration: Appearance.animation.elementMove.duration
-            easing.type: Appearance.animation.elementMove.type
-            easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
+            duration: 180
+            easing.type: Easing.InCubic
         }
         onFinished: () => {
             Notifications.discardNotification(notificationObject.notificationId);

@@ -200,6 +200,26 @@ Singleton {
         discardNotifications([id]);
     }
 
+    property var clearing: []
+    function clearWithAnimation() {
+        if (clearDelay.running || !root.list.length) return;
+        clearDelay.ids = root.list.map(item => item.notificationId);
+        root.clearing = root.appNameList.slice();
+        clearDelay.start();
+    }
+    Timer {
+        id: clearDelay
+        property var ids: []
+        interval: 220
+        onTriggered: {
+            // Notifications arriving during the cascade belong to the next batch.
+            const selected = new Set(ids);
+            root.discardNotifications(ids, root.list.every(item => selected.has(item.notificationId)));
+            root.clearing = [];
+            ids = [];
+        }
+    }
+
     function discardAllNotifications() {
         discardNotifications(root.list.map(item => item.notificationId), true);
     }
