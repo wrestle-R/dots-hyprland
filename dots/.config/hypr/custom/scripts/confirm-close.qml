@@ -114,6 +114,12 @@ ShellRoot {
 
         Rectangle {
             id: surface
+            Component.onCompleted: enter.start()
+            ParallelAnimation {
+                id: enter
+                NumberAnimation { target: surface; property: "scale"; from: 0.94; to: 1; duration: 140; easing.type: Easing.OutCubic }
+                NumberAnimation { target: surface; property: "opacity"; from: 0.35; to: 1; duration: 110 }
+            }
             anchors.centerIn: parent
             width: 260
             height: 108
