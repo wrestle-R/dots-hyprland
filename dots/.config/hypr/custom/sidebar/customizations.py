@@ -101,7 +101,7 @@ def plan(config_root):
         old = path.read_bytes()
         if new == old:
             continue
-        if hashlib.sha256(old).hexdigest() != digest:
+        if hashlib.sha256(old).hexdigest() not in (digest if isinstance(digest, list) else [digest]):
             raise CompatibilityError(f"Edited sidebar dependency: {relative}")
         changes.append((path, old, new))
     for relative, hashes in json.loads((HERE / "retired.json").read_text()).items():
@@ -162,8 +162,18 @@ def plan(config_root):
         if "Internet Swap window" in text or "^internet-swap$" in text:
             raise CompatibilityError("Internet Swap window rule was edited; installation stopped.")
         changes.append((rules, old, (text + SWAP_RULE).encode()))
-    # Install dependencies before the watched entry point can load them.
-    return sorted(changes, key=lambda change: change[0].name in ("SidebarLeftContent.qml", "keybinds.lua", "HyprTrackSummary.qml", "execs.lua"))
+    # Disable legacy tray actions before other watched files trigger a reload.
+    def install_order(change):
+        name = change[0].name
+        if name == "ConflictKiller.qml":
+            return 0
+        if name == "killDialog.qml":
+            return 1
+        if name in ("SidebarLeftContent.qml", "keybinds.lua", "HyprTrackSummary.qml", "execs.lua"):
+            return 3
+        return 2
+
+    return sorted(changes, key=install_order)
 
 
 def write_atomic(path, content, mode=None):

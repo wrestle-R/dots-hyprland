@@ -1,5 +1,32 @@
 {
   "quickshell/ii/modules/ii/bar/ClockWidgetPopup.qml": "8ef836149a0293062e8285cf5f02e810875ec4f45f46c84beb37c3c4f2bd9718",
-  "quickshell/ii/modules/ii/sidebarRight/BottomWidgetGroup.qml": "10ee48b2a3f0bab4eaea1fd9790897f1e7db33af1feaf40299f6f72b761594af",
-  "quickshell/ii/modules/common/Directories.qml": "2839b33b2c7cf81afbe2a55b8bab90bdd8d2441ea901654c5f212127a292f74d"
+  "quickshell/ii/modules/ii/sidebarRight/BottomWidgetGroup.qml": [
+    "10ee48b2a3f0bab4eaea1fd9790897f1e7db33af1feaf40299f6f72b761594af",
+    "e100b0e01b068a1a6f24365ff8594e0c1b121b2a88d90805f53308cbefb03b68"
+  ],
+  "quickshell/ii/modules/common/Directories.qml": "2839b33b2c7cf81afbe2a55b8bab90bdd8d2441ea901654c5f212127a292f74d",
+  "quickshell/ii/services/ConflictKiller.qml": [
+    "97534957cb3e2dc2b9adc6853e6c831072138843f93e95a140fe96fcd0ff01d5",
+    "4a2c007294b90e893ad68e3b2add312606c0ce73618122bc8bdd2e2cb5fd870e"
+  ],
+  "quickshell/ii/killDialog.qml": [
+    "3432d7b157af514136256795afb6987ee6b0e1542204d5185ea9245fc129c395",
+    "e4218e223e9d4e873be17385966e9c6e35b16f6f12cc074d5a12326c4d5fb640"
+  ],
+  "quickshell/ii/services/Notifications.qml": [
+    "540d290548383b1d6836df811e70ee6cc56a0fdb2a5aedea535e6264f63cabbf",
+    "6e5863ecf221a33ed38c3e384023af40146b101ecbd120dbb8ddbd5bfc176c91",
+    "12718446877818ad4a350bb9ea7d3e7eeab2f486515ecea29c8b4af4d4202be9"
+  ],
+  "quickshell/ii/modules/common/widgets/NotificationListView.qml": [
+    "33861a8b5337dc8faa94a6fbade5a9f18d32189fbc9d3a1959dccee1551b16cf",
+    "cbcd7cf9da5c900aa925488e40c0c288183abb5795acd01ac1eb74b515957480",
+    "f3cbbe6c3466d1d8626bcd2bb4f524ad89343afaf9a8fe7f501268557bb59d0d"
+  ],
+  "quickshell/ii/modules/ii/sidebarRight/notifications/NotificationList.qml": [
+    "49d0e6d1690d34cf96aaf1728f9b6a11bd07fe1877fe9b8b7d02b6ed348c573b",
+    "038614693addcce5ddb39e5daf98fee0f183488e1473adcd7195d17af6ee6346",
+    "3f08e3e218e0611d876b84ad7e9ca53be0279440a1a3bd15e0c85d1c2e9d6cd0",
+    "927ed883eac4b58e1c2f17f2c7d1d91b1bdef47d7eb51bc9f79c117301fa40f2"
+  ]
 }

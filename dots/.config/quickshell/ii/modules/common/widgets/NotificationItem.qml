@@ -14,7 +14,7 @@ Item { // Notification item area
     required property var entry
     enabled: !!entry
     // ListView may still hold a departing delegate after its wrapper is released.
-    readonly property var notificationObject: entry ?? ({
+    readonly property var notificationObject: entry ? Notifications.notifToJSON(entry) : ({
         summary: "", appName: "", body: "", image: "", actions: [], urgency: "normal", notificationId: -1
     })
     property bool expanded: false

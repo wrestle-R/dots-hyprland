@@ -151,3 +151,35 @@ Hyprland integration, with no changes to the Spotify-Tui source repository.
 ## Internet Swap
 
 The compact Wi-Fi row below live traffic controls the separate Internet Swap daemon. See [INTERNET-SWAP.md](INTERNET-SWAP.md) for the local bridge, login startup and rebuild steps. HyprTrack’s passive traffic reader stays independent.
+
+## Recover archived To Do entries
+
+The old list stays outside Task Tick and every signed-in account. Run this command
+from the sidebar package directory to make a private local JSON copy.
+
+```sh
+python3 export-todos.py "$HOME/archived-todos.json"
+```
+
+Open the resulting file in a local editor. Each entry keeps its title and its
+`done` flag. The exporter refuses to overwrite a file. It leaves the archive
+untouched and never imports or syncs entries. Keep the export outside shared folders.
+
+## Upgrade an existing desktop
+
+Back up the configuration before upgrading. Apply the matching clipboard package
+first, then OCR for the base bindings, then Slumber and this sidebar. Run each package's `customizations.py check`
+again before reloading. The sidebar refuses to retire the old service while an
+old launcher still calls it. To roll back the whole upgrade, save later personal
+edits separately before restoring the initial clipboard snapshot. That snapshot
+covers the desktop configuration directories, including changes made by later packages.
+
+Task Tick signals external edits while the panel is open. A passive local
+socket closes if the app exits. The open panel retries every 3.5 seconds while
+disconnected and refreshes on startup. Older desktop versions without both
+marker and socket support reconcile every ten seconds while connected.
+Closing the panel stops retries and releases the socket.
+
+If KDE already runs the tray watcher, Quickshell uses it to display tray icons.
+The old `autoKillTrays` setting has no effect. The sidebar installer removes
+the previous tray helper only if its contents still match the shipped version.

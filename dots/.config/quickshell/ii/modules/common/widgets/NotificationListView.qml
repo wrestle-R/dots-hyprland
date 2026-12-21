@@ -27,20 +27,20 @@ StyledListView { // Scrollable window
         required property int index
         required property var modelData
         popup: root.popup
-        readonly property bool leaving: !popup && Notifications.clearing.includes(modelData)
+        visible: notifications.length > 0
+        readonly property bool leaving: !popup && Notifications.clearing.length > 0 && notifications.length > 0
+            && notifications.every(n => Notifications.clearing.includes(n.notificationId))
         transform: Translate {
-            id: offset
-            x: card.leaving ? root.width : 0
-            Behavior on x {
-                enabled: card.leaving
-                SequentialAnimation {
-                    PauseAnimation { duration: Math.min(60, Math.max(0, card.index) * 15) }
-                    NumberAnimation { duration: 155; easing.type: Easing.InCubic }
-                }
+            x: {
+                if (!card.leaving) return 0;
+                // Stagger the start, but finish together with the count update.
+                const delay = Math.min(0.13, Math.max(0, card.index) * 0.04);
+                const progress = Math.max(0, (Notifications.clearProgress - delay) / (1 - delay));
+                return root.width * progress * progress * progress;
             }
         }
         width: ListView.view.width // https://doc.qt.io/qt-6/qml-qtquick-listview.html
-        notificationGroup: popup ? 
+        notificationGroup: popup ?
             Notifications.popupGroupsByAppName[modelData] :
             Notifications.groupsByAppName[modelData]
     }

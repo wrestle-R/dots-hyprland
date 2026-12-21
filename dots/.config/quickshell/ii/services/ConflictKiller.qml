@@ -18,31 +18,27 @@ Singleton {
     Connections {
         target: Config
         function onReadyChanged() {
-            if (Config.ready) checkConflictsProc.running = true
+            // Quickshell can host tray items with an existing watcher.
+            // Unloading KDE's module loses registrations while KDE retains the bus name.
+            if (Config.ready) checkConflictsProc.running = true;
         }
     }
 
+    function showDialog() {
+        if (!dialog.running) dialog.running = true;
+    }
+    Process {
+        id: dialog
+        command: ["qs", "-p", root.killDialogQmlPath]
+    }
     Process {
         id: checkConflictsProc
-        command: ["bash", "-c", `echo "$(pidof kded6);$(pidof mako dunst)"`]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const output = this.text;
-                const conflictingTrays = output.split(";")[0].trim().length > 0;
-                const conflictingNotifications = output.split(";")[1].trim().length > 0;
-                var openDialog = false;
-                if (conflictingTrays) {
-                    if (!Config.options.conflictKiller.autoKillTrays) openDialog = true;
-                    else Quickshell.execDetached(["killall", "kded6"])
-                }
-                if (conflictingNotifications) {
-                    if (!Config.options.conflictKiller.autoKillNotificationDaemons) openDialog = true;
-                    else Quickshell.execDetached(["killall", "mako", "dunst"])
-                }
-                if (openDialog) {
-                    Quickshell.execDetached(["qs", "-p", root.killDialogQmlPath])
-                }
-            }
+        command: ["pidof", "mako", "dunst"]
+        onExited: code => {
+            if (code !== 0) return;
+            if (Config.options.conflictKiller.autoKillNotificationDaemons)
+                Quickshell.execDetached(["killall", "mako", "dunst"]);
+            else root.showDialog();
         }
     }
 }

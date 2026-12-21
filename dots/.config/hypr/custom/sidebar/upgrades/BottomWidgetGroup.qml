@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import qs.modules.common
 import qs.modules.common.widgets
+import qs
 import qs.services
 import qs.modules.ii.sidebarRight.calendar
 import qs.modules.ii.sidebarRight.pomodoro
@@ -126,19 +127,18 @@ Rectangle {
             Layout.topMargin: 10
             implicitWidth: tabBar.implicitWidth
             // Navigation rail buttons
-            NavigationRailTabArray {
+            ColumnLayout {
+                spacing: 0
                 id: tabBar
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.left: parent.left
                 anchors.leftMargin: 5
-                currentIndex: root.selectedTab
-                expanded: false
                 Repeater {
                     model: root.tabs
                     NavigationRailButton {
                         required property int index
                         required property var modelData
-                        showToggledHighlight: false
+                        showToggledHighlight: true
                         toggled: root.selectedTab == index
                         buttonText: modelData.name
                         buttonIcon: modelData.icon
@@ -169,13 +169,21 @@ Rectangle {
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            // implicitHeight: tabStack.implicitHeight
+            clip: true
 
             Loader {
                 id: tabStack
                 width: parent.width
                 height: parent.height
-                active: !root.collapsed
+                property bool opened: false
+                Component.onCompleted: opened = GlobalStates.sidebarRightOpen
+                Connections {
+                    target: GlobalStates
+                    function onSidebarRightOpenChanged() {
+                        if (GlobalStates.sidebarRightOpen) tabStack.opened = true;
+                    }
+                }
+                active: !root.collapsed && opened
                 source: root.tabs[root.selectedTab].widget
                 onLoaded: {
                     if (root.previousIndex >= 0 && root.previousIndex !== root.selectedTab) {

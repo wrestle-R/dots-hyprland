@@ -189,6 +189,16 @@ class InstallationTests(unittest.TestCase):
             self.assertFalse(service.exists())
             self.assertEqual(installer.plan(self.root), [])
 
+    def test_upgrade_preserves_a_custom_tray_helper(self):
+        helper = self.root / "quickshell/ii/services/tray-owner.py"
+        helper.parent.mkdir(parents=True, exist_ok=True)
+        helper.write_text("# local edits")
+        with self.assertRaises(installer.CompatibilityError):
+            installer.install(self.root, self.backups)
+        self.assertEqual(helper.read_text(), "# local edits")
+        self.assertFalse(self.backups.exists())
+        self.assertEqual(self.content.read_text(), self.edit["before"])
+
     def test_partial_write_failure_rolls_back(self):
         from unittest.mock import patch
         original = installer.write_atomic

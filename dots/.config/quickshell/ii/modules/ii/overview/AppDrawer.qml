@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Widgets
 import qs
 import qs.services
 import qs.modules.common
@@ -104,11 +103,32 @@ ColumnLayout {
             contentItem: Column {
                 topPadding: 9
                 spacing: 6
-                IconImage {
+                Item {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    implicitSize: 42
-                    source: tile.modelData.icon.startsWith("/") ? "file://" + tile.modelData.icon
-                        : Quickshell.iconPath(tile.modelData.icon, "application-x-executable")
+                    width: 42
+                    height: 42
+                    Image {
+                        id: appIcon
+                        anchors.fill: parent
+                        sourceSize: Qt.size(42, 42)
+                        fillMode: Image.PreserveAspectFit
+                        readonly property string icon: tile.modelData.icon?.trim() ?? ""
+                        source: !icon ? "" : icon.startsWith("/") ? "file://" + icon
+                            : Quickshell.iconPath(icon, true)
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: appIcon.status !== Image.Ready
+                        radius: 13
+                        color: Appearance.colors.colSecondaryContainer
+                        StyledText {
+                            anchors.centerIn: parent
+                            text: Array.from(tile.modelData.name.trim())[0]?.toUpperCase() ?? "?"
+                            color: Appearance.colors.colOnSecondaryContainer
+                            font.pixelSize: 20
+                            font.weight: Font.DemiBold
+                        }
+                    }
                     scale: tile.down ? 0.94 : tile.hovered ? 1.09 : 1
                     Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                 }

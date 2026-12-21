@@ -26,7 +26,7 @@ FocusScope {
     property string completing: ""
     Timer {
         id: completion
-        interval: 175
+        interval: 140
         property var savedState
         onTriggered: {
             root.state = savedState;
@@ -35,6 +35,7 @@ FocusScope {
             if (root.pendingRead) changed.restart();
         }
     }
+    property bool watching: false
     property bool pendingRead: false
     property int session: 0
     property bool focusPending: false
@@ -55,6 +56,7 @@ FocusScope {
         write.checkedId = value.action === "toggle" ? value.id : "";
         write.draft = value.action === "add" ? input.text : "";
         write.kind = root.kind;
+        write.account = root.state._account;
         write.session = session;
         write.command = [executable, "--ipc", JSON.stringify(value)];
         write.running = true;
@@ -84,10 +86,32 @@ FocusScope {
         path: root.active ? Quickshell.env("XDG_RUNTIME_DIR") + "/tick-and-done.changed" : ""
         watchChanges: root.active
         onFileChanged: changed.restart()
+        onLoadFailed: root.watching = false
     }
     Timer { id: changed; interval: 60; onTriggered: root.refresh() }
-    // Reconcile missed events and support older desktop versions.
-    Timer { interval: root.connected ? 10000 : 3500; repeat: true; running: root.active && root.visible; onTriggered: root.refresh() }
+    // The app holds this stream until exit. A crash closes it without a
+    // marker write. When hidden, drop the stream and stop all retries.
+    Socket {
+        id: lifetime
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/tick-and-done.sock"
+        readonly property bool wanted: root.active && root.visible && root.connected && root.watching
+        connected: wanted
+        function lost() {
+            if (wanted && !connected) {
+                root.connected = false;
+                root.suggestions = [];
+            }
+        }
+        onError: Qt.callLater(lost)
+        onConnectionStateChanged: {
+            if (connected) {
+                lifetime.write('{"action":"watch"}\n');
+                lifetime.flush();
+            } else Qt.callLater(lost);
+        }
+    }
+    // Old desktop builds without lifetime subscriptions still reconcile.
+    Timer { interval: root.connected ? 10000 : 3500; repeat: true; running: root.active && root.visible && (!root.connected || !root.watching); onTriggered: root.refresh() }
     Timer { id: searchDelay; interval: 350; onTriggered: {
         if (!root.active || !root.connected || root.kind !== "movie" || input.text.trim().length < 2 || search.running) return;
         root.searchedText=input.text.trim();
@@ -112,6 +136,7 @@ FocusScope {
                     }
                     if (!root.connected || data._account !== root.state._account || data._version === undefined || data._version !== root.state._version)
                         root.state = data;
+                    root.watching = data._watch === true && data._liveness === true;
                     root.connected = true;
                     if (root.focusPending) Qt.callLater(root.focusActiveItem);
                 } catch (e) {
@@ -125,25 +150,28 @@ FocusScope {
     Process {
         id: write
         property int session
+        property string account
         property string checkedId
         property string draft
         property string kind
         stdout: StdioCollector { id: saved }
         onExited: code => {
-            if (root.active && session === root.session) {
+            // A committed write can outlive the view. Only acknowledge its own
+            // unchanged draft. A reopened view still refreshes its account.
+            if (account === root.state._account) {
                 try {
                     const data = JSON.parse(saved.text);
                     if (code !== 0 || data.error || data._account !== root.state._account)
                         throw Error(data.error || "Could not save. Try again.");
-                    if (checkedId && data.items?.some(i => i.id === checkedId && i.done)) {
+                    if (root.active && session === root.session && checkedId && data.items?.some(i => i.id === checkedId && i.done)) {
                         completion.savedState = data;
                         root.completing = checkedId;
                         completion.restart();
-                    } else if (data.items) root.state = data;
+                    } else if (root.active && session === root.session && data.items) root.state = data;
                     if (draft && kind === root.kind && input.text === draft) {
                         input.clear();
                         root.suggestions = [];
-                        input.forceActiveFocus();
+                        if (root.connected && root.active) input.forceActiveFocus();
                     }
                     root.errorText = data.existingId ? "Already on your watchlist." : "";
                 } catch (e) {
@@ -178,7 +206,7 @@ FocusScope {
     Process { id: playback; command:["python3",Quickshell.env("HOME")+"/.local/lib/tick-and-done/spotify.py","toggle"] }
 
     ColumnLayout {
-        anchors.fill: parent; anchors.margins: 14; spacing: 12
+        anchors.fill: parent; anchors.margins: root.height < 610 ? 6 : 14; spacing: root.height < 610 ? 4 : 12
         HyprTrackSummary { Layout.fillWidth: true; Layout.maximumHeight: implicitHeight; active: root.active && root.visible }
         Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true; radius: 18
@@ -207,11 +235,11 @@ FocusScope {
             }
             ColumnLayout {
                 visible: root.connected
-                anchors.fill:parent;anchors.margins:14;spacing:10
+                anchors.fill:parent;anchors.margins:root.height < 610 ? 8 : 14;spacing:root.height < 610 ? 4 : 10
                 RowLayout {
                     Layout.fillWidth:true
                     StyledText {text:"Task-tick";font.pixelSize:15;font.weight:Font.DemiBold;Layout.fillWidth:true}
-                    StyledText {text:root.unfinished.length+" left";font.pixelSize:12;color:Appearance.colors.colSubtext}
+                    StyledText {text:Math.max(0, root.unfinished.length - (root.completing ? 1 : 0))+" left";font.pixelSize:12;color:Appearance.colors.colSubtext}
                 }
                 Rectangle {
                     Layout.fillWidth:true;implicitHeight:38;radius:10;color:Appearance.colors.colLayer0
@@ -247,9 +275,18 @@ FocusScope {
                         }
                     }
                 }
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: root.errorText !== ""
+                    text: root.errorText
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: Appearance.m3colors.m3error
+                    font.pixelSize: 12
+                }
                 ColumnLayout {
                     Layout.fillWidth:true;spacing:0;visible:root.suggestions.length>0
-                    Repeater {model:root.suggestions
+                    Repeater {model:root.suggestions.slice(0, Math.max(1, Math.min(4, Math.floor((root.height-470)/40))))
                         delegate:Button {
                             required property var modelData;Layout.fillWidth:true;implicitHeight:40
                             onClicked:{root.mutate({action:"add",kind:"movie",title:modelData.title||modelData.name,tmdbId:modelData.id,mediaType:modelData.media_type,poster:modelData.poster_path});}
@@ -259,7 +296,7 @@ FocusScope {
                     }
                 }
                 ListView {
-                    id:rows;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:root.items;spacing:0
+                    id:rows;Layout.minimumHeight:30;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:root.items;spacing:0
                     ScrollBar.vertical:StyledScrollBar{}
                     delegate:Item {
                         id:row;required property var modelData;required property int index
@@ -288,11 +325,10 @@ FocusScope {
                             StyledText {Layout.fillWidth:true;text:row.modelData.title;textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:13;font.strikeout:row.modelData.done || row.checking;color:row.modelData.done?Appearance.colors.colSubtext:Appearance.colors.colOnLayer1}
                         }
                     }
-                    StyledText {anchors.centerIn:parent;visible:root.items.length===0;text:root.kind==="todo"?"No tasks yet":"Your watchlist is empty";font.pixelSize:12;color:Appearance.colors.colSubtext}
+                    StyledText {anchors.centerIn:parent;visible:root.items.length===0 && !root.errorText;text:root.kind==="todo"?"No tasks yet":"Your watchlist is empty";font.pixelSize:12;color:Appearance.colors.colSubtext}
                 }
                 StyledText {visible:root.finished.length>root.completedSlots;text:(root.finished.length-Math.min(root.finished.length,root.completedSlots))+" more completed in the app";font.pixelSize:12;color:Appearance.colors.colSubtext}
-                StyledText {visible:root.errorText!=="";text:root.errorText;wrapMode:Text.Wrap;Layout.fillWidth:true;color:Appearance.colors.colSubtext;font.pixelSize:12}
-                StyledText {text:(root.state.outbox||[]).length?`${root.state.outbox.length} waiting to sync`:"Saved on this device";color:Appearance.colors.colSubtext;font.pixelSize:12}
+                StyledText {visible:!root.errorText && (root.height >= 560 || !!root.state.outbox?.length); text:(root.state.outbox||[]).length?`${root.state.outbox.length} waiting to sync`:"Saved on this device";color:Appearance.colors.colSubtext;font.pixelSize:12}
             }
         }
     }

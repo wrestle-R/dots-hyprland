@@ -236,7 +236,7 @@ ColumnLayout {
         spacing: 4
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 66
+            Layout.preferredHeight: root.parent.height < 580 ? 32 : 66
             Accessible.role: Accessible.Graphic
             Accessible.name: "Usage over the last seven days"
             Accessible.description: root.days.map(day => `${day.date}: ${root.formatTime(day.minutes)}`).join(", ")

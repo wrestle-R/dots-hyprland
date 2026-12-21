@@ -104,9 +104,9 @@ Singleton {
     }
 
     function stringifyList(list) {
-        return JSON.stringify(list.map((notif) => notifToJSON(notif)), null, 2);
+        return JSON.stringify(list.filter(item => !item.isTransient).map((notif) => notifToJSON(notif)), null, 2);
     }
-    
+
     onListChanged: {
         // One pass also handles dismissal of the newest notification in a group.
         const latest = Object.create(null);
@@ -176,15 +176,15 @@ Singleton {
 			root.list = [...root.list, newNotifObject];
 
             // Popup
-            if (!root.popupInhibited) {
-                newNotifObject.popup = true;
+            if (!root.popupInhibited || newNotifObject.isTransient) {
+                newNotifObject.popup = !root.popupInhibited;
                 if (notification.expireTimeout != 0) {
                     newNotifObject.timer = notifTimerComponent.createObject(root, {
                         "notificationId": newNotifObject.notificationId,
                         "interval": notification.expireTimeout < 0 ? (Config?.options.notifications.timeout ?? 7000) : notification.expireTimeout,
                     });
                 }
-                root.unread++;
+                if (newNotifObject.popup) root.unread++;
             }
             root.notify(newNotifObject);
             // console.log(notifToString(newNotifObject));
@@ -201,22 +201,26 @@ Singleton {
     }
 
     property var clearing: []
+    property real clearProgress: 0
     function clearWithAnimation() {
-        if (clearDelay.running || !root.list.length) return;
-        clearDelay.ids = root.list.map(item => item.notificationId);
-        root.clearing = root.appNameList.slice();
-        clearDelay.start();
+        if (root.clearing.length || !root.list.length) return;
+        root.clearProgress = 0;
+        root.clearing = root.list.map(item => item.notificationId);
+        clearAnimation.start();
     }
-    Timer {
-        id: clearDelay
-        property var ids: []
-        interval: 220
-        onTriggered: {
-            // Notifications arriving during the cascade belong to the next batch.
-            const selected = new Set(ids);
-            root.discardNotifications(ids, root.list.every(item => selected.has(item.notificationId)));
+
+    // One timeline drives the cards and commits the snapshot on its last frame.
+    NumberAnimation {
+        id: clearAnimation
+        target: root
+        property: "clearProgress"
+        from: 0
+        to: 1
+        duration: 155
+        onFinished: {
+            const selected = new Set(root.clearing);
+            root.discardNotifications(root.clearing, root.list.every(item => selected.has(item.notificationId)));
             root.clearing = [];
-            ids = [];
         }
     }
 
@@ -233,7 +237,7 @@ Singleton {
         root.list = root.list.filter(item => !wanted.has(item.notificationId));
         notifFileView.setText(stringifyList(root.list));
         for (const item of removed) {
-            item.notification?.dismiss();
+            if (item.notification?.tracked) item.notification.dismiss();
             if (!all) root.discard(item.notificationId);
             item.release();
         }
@@ -242,7 +246,7 @@ Singleton {
 
     function cancelTimeout(id) {
         const index = root.list.findIndex((notif) => notif.notificationId === id);
-        if (root.list[index] != null)
+        if (root.list[index] != null && !root.list[index].isTransient)
             root.list[index].cancelTimer();
     }
 
@@ -258,7 +262,7 @@ Singleton {
             root.timeout(notif.notificationId);
         })
         root.popupList.forEach((notif) => {
-            notif.cancelTimer();
+            if (!notif.isTransient) notif.cancelTimer();
             notif.popup = false;
         });
     }
@@ -272,7 +276,7 @@ Singleton {
             const action = notifServerNotif.actions.find((action) => action.identifier === notifIdentifier);
             // console.log("Action found: " + JSON.stringify(action));
             action.invoke()
-        } 
+        }
         else {
             console.log("Notification not found in server: " + id)
         }

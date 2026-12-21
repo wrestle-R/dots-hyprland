@@ -20,15 +20,23 @@ Item {
         popup: false
     }
 
-    // Placeholder when list is empty
-    PagePlaceholder {
-        shown: Notifications.list.length === 0
-        icon: "notifications_active"
-        description: Translation.tr("No notifications")
-        shape: MaterialShape.Shape.Ghostish
-        descriptionHorizontalAlignment: Text.AlignHCenter
+    Column {
+        anchors.centerIn: listview
+        visible: !Notifications.list.length && listview.height >= 24
+        spacing: 6
+        MaterialSymbol {
+            visible: listview.height >= 78
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "notifications_none"
+            iconSize: listview.height >= 135 ? 54 : 32
+            color: Appearance.colors.colSubtext
+        }
+        StyledText {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: Translation.tr("No notifications")
+            color: Appearance.colors.colSubtext
+        }
     }
-
     ButtonGroup {
         id: statusRow
         anchors {
@@ -46,9 +54,31 @@ Item {
             }
         }
         NotificationStatusButton {
+            id: countButton
             enabled: false
             Layout.fillWidth: true
-            buttonText: Translation.tr("%1 notifications").arg(Notifications.list.length)
+            Layout.minimumWidth: 0
+            Accessible.name: countLabel.text
+            StyledText {
+                id: countLabel
+                anchors.fill: parent
+                anchors.leftMargin: more.visible ? 36 : 10
+                anchors.rightMargin: anchors.leftMargin
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                color: countButton.colText
+                text: Notifications.list.length === 1 ? Translation.tr("1 notification")
+                    : Translation.tr("%1 notifications").arg(Notifications.list.length)
+            }
+            MaterialSymbol {
+                id: more
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !listview.atYEnd && listview.contentHeight > listview.height
+                text: "expand_more"
+                iconSize: 18
+            }
         }
         NotificationStatusButton {
             Layout.fillWidth: false

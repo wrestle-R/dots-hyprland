@@ -135,7 +135,7 @@ ApplicationWindow {
                     leftMargin: 12
                 }
                 color: Appearance.colors.colOnLayer0
-                text: Translation.tr("Kill conflicting programs?")
+                text: Translation.tr("Resolve shell conflicts?")
                 font {
                     family: Appearance.font.family.title
                     pixelSize: Appearance.font.pixelSize.title
@@ -175,15 +175,6 @@ ApplicationWindow {
                 spacing: 12
 
                 ConflictingProgramGroup {
-                    id: kded6Group
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.fillHeight: false
-                    programs: ["kded6"]
-                    description: Translation.tr("Conflicts with the shell's system tray implementation")
-                    onAlwaysSelected: Config.options.conflictKiller.autoKillTrays = true
-                }
-
-                ConflictingProgramGroup {
                     id: notificationDaemons
                     Layout.alignment: Qt.AlignHCenter
                     Layout.fillHeight: false
@@ -191,7 +182,7 @@ ApplicationWindow {
                     description: Translation.tr("Conflicts with the shell's notification implementation")
                     onAlwaysSelected: Config.options.conflictKiller.autoKillNotificationDaemons = true
                 }
-                
+
             }
         }
     }
