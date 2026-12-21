@@ -256,6 +256,25 @@ Singleton {
             }
         }
     }
+    // A fresh answer for each privacy decision. The client reuses its connection
+    // and never receives notification contents or a writable control endpoint.
+    SocketServer {
+        readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR") || ""
+        readonly property string session: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || ""
+        active: root.hardwareOwner && runtime !== "" && session !== ""
+        path: runtime + "/hypr/" + session + "/privacy.sock"
+        handler: Socket {
+            id: peer
+            parser: SplitParser {
+                onRead: request => {
+                    const open = request === "check" && root.ready && !root.active
+                        && !root.lockSecure && !GlobalStates.screenLocked;
+                    peer.write(open ? "1" : "0");
+                    peer.flush();
+                }
+            }
+        }
+    }
     IpcHandler {
         target: "slumber"
         function activate(): void { root.enter(); }
