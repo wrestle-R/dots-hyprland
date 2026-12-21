@@ -17,7 +17,8 @@ Rectangle {
     readonly property int selectedTab: Persistent.states.sidebar.bottomGroup.tab === 2 ? 1 : 0
     function select(index) { Persistent.states.sidebar.bottomGroup.tab = index === 1 ? 2 : 0; }
     property int previousIndex: -1
-    property bool collapsed: Persistent.states.sidebar.bottomGroup.collapsed
+    property bool compact: false
+    property bool collapsed: compact || Persistent.states.sidebar.bottomGroup.collapsed
     property var tabs: [
         {
             "type": "calendar",
@@ -35,7 +36,7 @@ Rectangle {
 
     Behavior on implicitHeight {
         NumberAnimation {
-            duration: Appearance.animation.elementMove.duration
+            duration: 150
             easing.type: Appearance.animation.elementMove.type
             easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
         }
@@ -43,25 +44,9 @@ Rectangle {
 
     function setCollapsed(state) {
         Persistent.states.sidebar.bottomGroup.collapsed = state;
-        if (collapsed) {
-            bottomWidgetGroupRow.opacity = 0;
-        } else {
-            collapsedBottomWidgetGroupRow.opacity = 0;
-        }
-        collapseCleanFadeTimer.start();
+        if (!state) root.expandRequested();
     }
-
-    Timer {
-        id: collapseCleanFadeTimer
-        interval: Appearance.animation.elementMove.duration / 2
-        repeat: false
-        onTriggered: {
-            if (collapsed)
-                collapsedBottomWidgetGroupRow.opacity = 1;
-            else
-                bottomWidgetGroupRow.opacity = 1;
-        }
-    }
+    signal expandRequested()
 
     Keys.onPressed: event => {
         if ((event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) && event.modifiers === Qt.ControlModifier) {
@@ -82,7 +67,7 @@ Rectangle {
         Behavior on opacity {
             NumberAnimation {
                 id: collapsedBottomWidgetGroupRowFade
-                duration: Appearance.animation.elementMove.duration / 2
+                duration: 75
                 easing.type: Appearance.animation.elementMove.type
                 easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
             }
@@ -123,7 +108,7 @@ Rectangle {
         Behavior on opacity {
             NumberAnimation {
                 id: bottomWidgetGroupRowFade
-                duration: Appearance.animation.elementMove.duration / 2
+                duration: 75
                 easing.type: Appearance.animation.elementMove.type
                 easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
             }
@@ -188,83 +173,22 @@ Rectangle {
 
             Loader {
                 id: tabStack
-                anchors.fill: parent
-                anchors.bottomMargin: -anchors.topMargin
-
-                Component.onCompleted: {
-                    tabStack.source = root.tabs[root.selectedTab].widget;
-                }
-
-                Connections {
-                    target: root
-                    function onSelectedTabChanged() {
-                        if (root.currentTab > root.previousIndex)
-                            tabSwitchBehavior.animation.down = true;
-                        else if (root.currentTab < root.previousIndex)
-                            tabSwitchBehavior.animation.down = false;
-                        tabStack.source = root.tabs[root.selectedTab].widget;
+                width: parent.width
+                height: parent.height
+                active: !root.collapsed
+                source: root.tabs[root.selectedTab].widget
+                onLoaded: {
+                    if (root.previousIndex >= 0 && root.previousIndex !== root.selectedTab) {
+                        slide.from = root.selectedTab > root.previousIndex ? 24 : -24;
+                        enter.restart();
                     }
+                    root.previousIndex = root.selectedTab;
                 }
-
-                Behavior on source {
-                    id: tabSwitchBehavior
-                    animation: TabSwitchAnim {
-                        id: upAnim
-                        down: true
-                    }
+                ParallelAnimation {
+                    id: enter
+                    NumberAnimation { id: slide; target: tabStack; property: "x"; to: 0; duration: 150; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: tabStack; property: "opacity"; from: 0.45; to: 1; duration: 140 }
                 }
-            }
-        }
-    }
-
-    component TabSwitchAnim: SequentialAnimation {
-        id: switchAnim
-        property bool down: false
-        ParallelAnimation {
-            PropertyAnimation {
-                target: tabStack
-                properties: "opacity"
-                to: 0
-                duration: Appearance.animation.elementMoveFast.duration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-            }
-            PropertyAnimation {
-                target: tabStack.anchors
-                properties: "topMargin"
-                to: 10 * (switchAnim.down ? -1 : 1)
-                duration: Appearance.animation.elementMoveFast.duration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-            }
-        }
-        PropertyAction {
-            target: tabStack
-            property: "source"
-            value: root.tabs[root.selectedTab].widget
-        } // The source change happens here
-        ParallelAnimation {
-            PropertyAnimation {
-                target: tabStack.anchors
-                properties: "topMargin"
-                from: 10 * -(switchAnim.down ? -1 : 1)
-                to: 0
-                duration: Appearance.animation.elementMoveFast.duration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve
-            }
-            PropertyAnimation {
-                target: tabStack
-                properties: "opacity"
-                to: 1
-                duration: Appearance.animation.elementMoveFast.duration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animation.elementMoveEnter.bezierCurve
-            }
-        }
-        ScriptAction {
-            script: {
-                root.previousIndex = root.selectedTab;
             }
         }
     }
