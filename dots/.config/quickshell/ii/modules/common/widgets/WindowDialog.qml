@@ -12,7 +12,7 @@ Rectangle {
     default property alias contentData: contentColumn.data
     property real backgroundHeight: dialogBackground.implicitHeight
     property real backgroundWidth: 350
-    property real backgroundAnimationMovementDistance: 60
+    property real backgroundAnimationMovementDistance: 24
     
     signal dismiss()
     Keys.onPressed: (event) => {
@@ -44,6 +44,10 @@ Rectangle {
 
     Rectangle {
         id: dialogBackground
+        clip: true
+        transformOrigin: Item.Top
+        scale: root.show ? 1 : 0.94
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         anchors.horizontalCenter: parent.horizontalCenter
         radius: Appearance.rounding.large
         color: Appearance.m3colors.m3surfaceContainerHigh // Use opaque version of layer3
@@ -54,8 +58,12 @@ Rectangle {
         implicitHeight: contentColumn.implicitHeight + dialogBackground.radius * 2
         Behavior on implicitHeight {
             NumberAnimation {
-                id: dialogBackgroundHeightAnimation
-                duration: Appearance.animation.elementMoveFast.duration
+                id: dialogBackground
+        clip: true
+        transformOrigin: Item.Top
+        scale: root.show ? 1 : 0.94
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }HeightAnimation
+                duration: 180
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
             }
