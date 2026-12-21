@@ -1,7 +1,5 @@
 hl.bind("CTRL+SUPER+ALT+Slash", hl.dsp.exec_cmd("xdg-open ~/.config/hypr/custom/keybinds.lua"), {description = "Edit user keybinds"})
 
-hl.unbind("SUPER + B")
-
 hl.bind("mouse:275", hl.dsp.focus({workspace = "e-1"}))
 hl.bind("mouse:276", hl.dsp.focus({workspace = "e+1"}))
 
@@ -24,17 +22,10 @@ hl.bind("ALT + F4", function() end, {non_consuming = false})
 hl.unbind("SUPER + C")
 hl.bind("SUPER + C", hl.dsp.exec_cmd("code"), {description = "VS Code"})
 
-hl.unbind("SUPER + S")
-hl.bind("SUPER + S", hl.dsp.exec_cmd("flatpak run com.stremio.Stremio"), {description = "Stremio"})
-
-hl.bind("SUPER + A", function() end)
-hl.bind("SUPER + O", function() end)
 hl.bind("SUPER + mouse:275", function() end)
 hl.bind("SUPER + mouse_up", function() end)
 hl.bind("SUPER + mouse_down", function() end)
 hl.bind("SUPER + H", hl.dsp.exec_cmd("~/.local/bin/hyprtrack-desktop.AppImage"))
-
-hl.unbind("SUPER + R")
 
 -- Preferred browser
 hl.unbind("SUPER + W")
