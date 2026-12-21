@@ -64,8 +64,11 @@ Slider {
     from: 0
     to: 1
 
+    property int meterDuration: -1
     Behavior on value { // This makes the adjusted value (like volume) shift smoothly
+        enabled: !root.pressed
         SmoothedAnimation {
+            duration: root.meterDuration
             velocity: Appearance.animation.elementMoveFast.velocity
         }
     }

@@ -15,6 +15,8 @@ GroupButton {
     contentItem: MaterialSymbol {
         anchors.centerIn: parent
         iconSize: 22
+        scale: button.down ? 0.84 : 1
+        Behavior on scale { NumberAnimation { duration: 115; easing.type: Easing.OutCubic } }
         fill: toggled ? 1 : 0
         color: toggled ? Appearance.m3colors.m3onPrimary : Appearance.colors.colOnLayer1
         horizontalAlignment: Text.AlignHCenter

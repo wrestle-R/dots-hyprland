@@ -43,7 +43,8 @@ Rectangle {
                 materialSymbol: "light_mode"
                 secondaryMaterialSymbol: "wb_twilight"
                 stopIndicatorValues: Hyprsunset.gamma !== 100 && root.brightnessMonitor?.brightness !== 0 ? [0.3 + root.brightnessMonitor?.brightness * 0.7] : []
-                value: Hyprsunset.gamma === 100? 0.3 + root.brightnessMonitor?.brightness * 0.7 : (Hyprsunset.gamma - Hyprsunset.gammaLowerLimit) / (100 - Hyprsunset.gammaLowerLimit) * 0.3
+                enabled: !!root.brightnessMonitor
+                value: Hyprsunset.gamma === 100? 0.3 + (root.brightnessMonitor?.brightness ?? 0) * 0.7 : (Hyprsunset.gamma - Hyprsunset.gammaLowerLimit) / (100 - Hyprsunset.gammaLowerLimit) * 0.3
                 tooltipContent: Hyprsunset.gamma === 100 ? `${Math.round(root.brightnessMonitor?.brightness * 100)}%` : `${Translation.tr("Gamma")} ${Hyprsunset.gamma}%`
                 onMoved: {
                     if (value >= 0.3) {
@@ -72,7 +73,8 @@ Rectangle {
             active: Config.options.sidebar.quickSliders.showVolume
             sourceComponent: QuickSlider {
                 materialSymbol: "volume_up"
-                value: Audio.sink.audio.volume
+                enabled: !!Audio.sink?.audio
+                value: Audio.sink?.audio?.volume ?? 0
                 onMoved: {
                     Audio.sink.audio.volume = value
                 }
@@ -88,7 +90,8 @@ Rectangle {
             active: Config.options.sidebar.quickSliders.showMic
             sourceComponent: QuickSlider {
                 materialSymbol: "mic"
-                value: Audio.source.audio.volume
+                enabled: !!Audio.source?.audio
+                value: Audio.source?.audio?.volume ?? 0
                 onMoved: {
                     Audio.source.audio.volume = value
                 }
@@ -98,6 +101,10 @@ Rectangle {
 
     component QuickSlider: StyledSlider { 
         id: quickSlider
+        meterDuration: 100
+        opacity: enabled ? 1 : 0.5
+        scale: pressed ? 0.986 : 1
+        Behavior on scale { NumberAnimation { duration: 100 } }
         required property string materialSymbol
         property string secondaryMaterialSymbol
         configuration: StyledSlider.Configuration.M
