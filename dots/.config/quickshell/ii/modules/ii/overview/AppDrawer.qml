@@ -11,6 +11,14 @@ import qs.modules.common.widgets
 ColumnLayout {
     id: drawer
     spacing: 6
+    transformOrigin: Item.Top
+    Component.onCompleted: reveal.start()
+    onExpandedChanged: reveal.restart()
+    ParallelAnimation {
+        id: reveal
+        NumberAnimation { target: drawer; property: "scale"; from: 0.97; to: 1; duration: 150; easing.type: Easing.OutCubic }
+        NumberAnimation { target: grid; property: "opacity"; from: 0.45; to: 1; duration: 135 }
+    }
     signal returnToSearch()
     property bool expanded: false
     readonly property int columns: Math.max(3, Math.floor(width / 91))
