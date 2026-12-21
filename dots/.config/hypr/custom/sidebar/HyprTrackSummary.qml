@@ -17,7 +17,7 @@ ColumnLayout {
     readonly property string helperPath: FileUtils.trimFileProtocol(`${Directories.config}/hypr/custom/scripts/hyprtrack-summary.py`)
     property int selectedDay: -1
     readonly property var days: usage?.days ?? []
-    spacing: 14
+    spacing: 10
 
     function formatTime(minutes) {
         const value = Math.max(0, Math.floor(minutes));
@@ -120,7 +120,7 @@ ColumnLayout {
         StyledText {
             Layout.fillWidth: true
             text: "HyprTrack"
-            font.pixelSize: 22
+            font.pixelSize: 18
             font.weight: Font.DemiBold
         }
         StyledText {
@@ -150,9 +150,9 @@ ColumnLayout {
         spacing: 12
         Repeater {
             model: [
-                { key: "hyprtrackToday", value: root.usage ? root.formatTime(root.usage.todayMinutes) : "—", label: "Today’s usage", hint: "Screen time recorded today. Resets at midnight IST." },
+                { key: "hyprtrackToday", value: root.usage ? root.formatTime(root.usage.todayMinutes) : "—", label: "Screen time", hint: "Screen time recorded today. Resets at midnight IST." },
                 { key: "hyprtrackAverage", value: root.usage ? root.formatTime(root.usage.averageMinutes) : "—", label: "Daily average", hint: "Average across days with recorded usage in the last 7 days, including today. Times use IST." },
-                { key: "hyprtrackInternet", value: root.usage ? root.formatBytes(root.usage.todayInternetBytes) : "—", label: "Today’s internet", hint: "Today’s downloads + uploads across apps and services, using IST. A dash means internet data is unavailable." }
+                { key: "hyprtrackInternet", value: root.usage ? root.formatBytes(root.usage.todayInternetBytes) : "—", label: "Data today", hint: "Today’s downloads + uploads across apps and services, using IST. A dash means internet data is unavailable." }
             ]
             ColumnLayout {
                 id: metric
@@ -164,14 +164,14 @@ ColumnLayout {
                     objectName: modelData.key
                     Layout.fillWidth: true
                     text: modelData.value
-                    font.pixelSize: 23
+                    font.pixelSize: 20
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                 }
                 StyledText {
                     Layout.fillWidth: true
                     text: modelData.label
-                    font.pixelSize: 11
+                    font.pixelSize: 12
                     color: Appearance.colors.colSubtext
                     elide: Text.ElideRight
                 }
@@ -236,7 +236,7 @@ ColumnLayout {
         spacing: 4
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 82
+            Layout.preferredHeight: 66
             Accessible.role: Accessible.Graphic
             Accessible.name: "Usage over the last seven days"
             Accessible.description: root.days.map(day => `${day.date}: ${root.formatTime(day.minutes)}`).join(", ")
@@ -309,7 +309,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: modelData.label
-                    font.pixelSize: 11
+                    font.pixelSize: 12
                     color: index === 6 ? root.accent : Appearance.colors.colSubtext
                 }
             }
@@ -326,7 +326,7 @@ ColumnLayout {
         Layout.fillWidth: true
         text: "No recent activity"
         visible: root.usage?.quiet ?? false
-        font.pixelSize: 11
+        font.pixelSize: 12
         color: Appearance.colors.colSubtext
     }
 }
