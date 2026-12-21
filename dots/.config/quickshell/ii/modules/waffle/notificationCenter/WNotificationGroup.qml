@@ -20,11 +20,8 @@ MouseArea {
     implicitHeight: contentLayout.implicitHeight
 
     function dismissAll() {
-        root.notifications.forEach(notif => {
-            Qt.callLater(() => {
-                Notifications.discardNotification(notif.notificationId);
-            });
-        });
+        const ids = root.notifications.map(item => item.notificationId);
+        Qt.callLater(() => Notifications.discardNotifications(ids));
         removeAnimation.start();
     }
 

@@ -33,6 +33,7 @@ MouseArea { // Notification group area
         dragIndexDiff == 2 ? (parentDragDistance * 0.1) : 0
 
     function destroyWithAnimation(left = false) {
+        destroyAnimation.ids = root.notifications.map(item => item.notificationId);
         root.qmlParent.resetDrag()
         background.anchors.leftMargin = background.anchors.leftMargin; // Break binding
         destroyAnimation.left = left;
@@ -53,6 +54,7 @@ MouseArea { // Notification group area
     SequentialAnimation { // Drag finish animation
         id: destroyAnimation
         property bool left: true
+        property var ids: []
         running: false
 
         NumberAnimation {
@@ -63,13 +65,7 @@ MouseArea { // Notification group area
             easing.type: Appearance.animation.elementMove.type
             easing.bezierCurve: Appearance.animation.elementMove.bezierCurve
         }
-        onFinished: () => {
-            root.notifications.forEach((notif) => {
-                Qt.callLater(() => {
-                    Notifications.discardNotification(notif.notificationId);
-                });
-            });
-        }
+        onFinished: Notifications.discardNotifications(ids)
     }
 
     function toggleExpanded() {
