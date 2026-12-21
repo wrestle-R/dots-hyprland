@@ -1,9 +1,12 @@
+-- Limit jemalloc page retention for the shell without changing system settings.
+local startShell = "env MALLOC_CONF=thp:never,narenas:4,dirty_decay_ms:2000 qs -c $qsConfig"
+
 -- put former exec-once commands inside the func and former exec commands outside
 hl.on("hyprland.start", function ()
 
     -- Bar, wallpaper
     hl.exec_cmd("$HOME/.config/hypr/hyprland/scripts/start_geoclue_agent.sh")
-    hl.exec_cmd("qs -c $qsConfig")
+    hl.exec_cmd(startShell)
     hl.exec_cmd("$HOME/.config/hypr/custom/scripts/__restore_video_wallpaper.sh")
 
     -- Core components (authentication, lock screen, notification daemon)
@@ -20,3 +23,5 @@ hl.on("hyprland.start", function ()
     -- Cursor
     hl.exec_cmd("hyprctl setcursor Bibata-Modern-Classic 24")
 end)
+
+return startShell

@@ -12,11 +12,16 @@ if is_file_exists(HOME .. "/.config/hypr/custom/env.lua") then
 end
 
 -- Default configurations --
-require("hyprland.execs")
+local startShell = require("hyprland.execs")
 require("hyprland.general")
 require("hyprland.rules")
 require("hyprland.colors")
 require("hyprland.keybinds")
+
+-- Keep widget restarts on the same launch settings as login.
+hl.unbind("CTRL + SUPER + R")
+hl.bind("CTRL + SUPER + R", hl.dsp.exec_cmd("killall ydotool qs quickshell; " .. startShell .. " &"),
+    { description = "Shell: Restart widgets" })
 
 -- Custom configurations --
 if is_file_exists(HOME .. "/.config/hypr/custom/execs.lua") then
