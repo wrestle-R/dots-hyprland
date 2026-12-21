@@ -35,6 +35,16 @@ Singleton {
         property string urgency: notification?.urgency.toString() ?? "normal"
         property Timer timer
 
+        function cancelTimer() {
+            if (!timer) return;
+            timer.stop();
+            timer.destroy();
+            timer = null;
+        }
+        function release() {
+            cancelTimer();
+            destroy();
+        }
         onNotificationChanged: {
             if (notification === null) {
                 root.discardNotification(notificationId);
@@ -70,7 +80,7 @@ Singleton {
                 return;
             }
             const notifObject = root.list[index];
-            print("[Notifications] Notification timer triggered for ID: " + notificationId + ", transient: " + notifObject?.isTransient);
+            notifObject.timer = null;
             if (notifObject.isTransient) root.discardNotification(notificationId);
             else root.timeoutNotification(notificationId);
             destroy()
@@ -191,7 +201,9 @@ Singleton {
         const index = root.list.findIndex((notif) => notif.notificationId === id);
         const notifServerIndex = notifServer.trackedNotifications.values.findIndex((notif) => notif.id + root.idOffset === id);
         if (index !== -1) {
+            const old = root.list[index];
             root.list.splice(index, 1);
+            old.release();
             notifFileView.setText(stringifyList(root.list));
             triggerListChange()
         }
@@ -202,8 +214,9 @@ Singleton {
     }
 
     function discardAllNotifications() {
-        root.list = []
-        triggerListChange()
+        const removed = root.list.slice();
+        root.list = [];
+        removed.forEach(item => item.release());
         notifFileView.setText(stringifyList(root.list));
         notifServer.trackedNotifications.values.forEach((notif) => {
             notif.dismiss()
@@ -214,7 +227,7 @@ Singleton {
     function cancelTimeout(id) {
         const index = root.list.findIndex((notif) => notif.notificationId === id);
         if (root.list[index] != null)
-            root.list[index].timer?.stop();
+            root.list[index].cancelTimer();
     }
 
     function timeoutNotification(id) {
@@ -229,6 +242,7 @@ Singleton {
             root.timeout(notif.notificationId);
         })
         root.popupList.forEach((notif) => {
+            notif.cancelTimer();
             notif.popup = false;
         });
     }
@@ -266,6 +280,7 @@ Singleton {
         path: Qt.resolvedUrl(filePath)
         onLoaded: {
             const fileContents = notifFileView.text()
+            const previous = root.list.slice();
             root.list = JSON.parse(fileContents).map((notif) => {
                 return notifComponent.createObject(root, {
                     "notificationId": notif.notificationId,
@@ -279,6 +294,7 @@ Singleton {
                     "urgency": notif.urgency,
                 });
             });
+            previous.forEach(item => item.release());
             // Find largest notificationId
             let maxId = 0
             root.list.forEach((notif) => {
