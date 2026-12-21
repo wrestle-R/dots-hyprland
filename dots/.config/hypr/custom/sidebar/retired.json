@@ -1,0 +1,19 @@
+{
+  "quickshell/ii/services/Todo.qml": [
+    "b409bc8077b00f0f62579d8fb2676048c6eee3fe82c082a0f7c0d601ca9fcfad"
+  ],
+  "quickshell/ii/modules/ii/sidebarRight/todo/TodoWidget.qml": [
+    "249b316374f4eefdd912f25cd39d5043fb8bb3593c5110e0c574b58b0ded8b22"
+  ],
+  "quickshell/ii/modules/ii/sidebarRight/todo/TodoItemActionButton.qml": [
+    "e877e18d73dcde5df44296301626771f4c957e7d3cbde2a7d3ead963eaace3ad"
+  ],
+  "quickshell/ii/modules/ii/sidebarRight/todo/TaskList.qml": [
+    "05ab3481c70907471f6a393b869ed61b450c5921f79d46e5653ad22c4491de59"
+  ],
+  "quickshell/ii/modules/ii/sidebarLeft/SidebarDashboard.qml": [
+    "56f7b5aa7f6f37030d3789584721bd872bdaf84be4dd47f8c26d72b99618a9c3",
+    "a6598332ca468013093aea8c8dc27425c3752a6603c0fd18ce130ec39e8b4d2b",
+    "445be7d6fc9c11c32e1c27ea6ac15435a14d147e935e321b70505f95ac9dc451"
+  ]
+}

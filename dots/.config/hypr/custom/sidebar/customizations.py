@@ -86,6 +86,16 @@ def plan(config_root):
         if text not in [edit["before"], *edit.get("previous", [])]:
             raise CompatibilityError(f"Upstream integration changed in {relative}; no files were installed.")
         changes.append((path, old, edit["after"].encode()))
+    for relative, hashes in json.loads((HERE / "retired.json").read_text()).items():
+        path = config_root / relative
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise CompatibilityError(f"Unexpected retired asset: {relative}")
+        if not path.exists():
+            continue
+        old = path.read_bytes()
+        if hashlib.sha256(old).hexdigest() not in hashes:
+            raise CompatibilityError(f"Edited retired asset: {relative}. No changes made.")
+        changes.append((path, old, None))
     assets = {
         "TickDashboard.qml": "quickshell/ii/modules/ii/sidebarLeft/TickDashboard.qml",
         "InternetSwapControl.qml": "quickshell/ii/modules/ii/sidebarLeft/InternetSwapControl.qml",
@@ -94,7 +104,6 @@ def plan(config_root):
         "hyprtrack-logo.svg": "quickshell/ii/modules/ii/sidebarLeft/hyprtrack-logo.svg",
         "SidebarToolTip.qml": "quickshell/ii/modules/ii/sidebarLeft/SidebarToolTip.qml",
         "HyprTrackSummary.qml": "quickshell/ii/modules/ii/sidebarLeft/HyprTrackSummary.qml",
-        "SidebarDashboard.qml": "quickshell/ii/modules/ii/sidebarLeft/SidebarDashboard.qml",
         "hyprtrack-summary.py": "hypr/custom/scripts/hyprtrack-summary.py",
         "SpotifyMiniPlayer.qml": "quickshell/ii/modules/ii/sidebarLeft/SpotifyMiniPlayer.qml",
         "spotify-sidebar.py": "hypr/custom/scripts/spotify-sidebar.py",
@@ -170,7 +179,12 @@ def install(config_root, backup_root):
     try:
         for path, old, new in changes:
             mode = path.stat().st_mode & 0o777 if path.exists() else None
-            write_atomic(path, new, 0o755 if path.name.endswith((".py", ".sh")) else mode)
+            if new is None:
+                if path.is_symlink() or path.read_bytes() != old:
+                    raise CompatibilityError(f"Changed before retirement: {path}")
+                path.unlink()
+            else:
+                write_atomic(path, new, 0o755 if path.name.endswith((".py", ".sh")) else mode)
             written.append((path, old, mode))
     except Exception:
         for path, old, mode in reversed(written):
