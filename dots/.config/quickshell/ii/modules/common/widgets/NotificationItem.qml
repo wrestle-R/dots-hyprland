@@ -11,7 +11,12 @@ import Quickshell.Services.Notifications
 
 Item { // Notification item area
     id: root
-    property var notificationObject
+    required property var entry
+    enabled: !!entry
+    // ListView may still hold a departing delegate after its wrapper is released.
+    readonly property var notificationObject: entry ?? ({
+        summary: "", appName: "", body: "", image: "", actions: [], urgency: "normal", notificationId: -1
+    })
     property bool expanded: false
     property bool onlyNotification: false
     property real fontSize: Appearance.font.pixelSize.small

@@ -255,7 +255,7 @@ MouseArea { // Notification group area
                         delegate: NotificationItem {
                             required property int index
                             required property var modelData
-                            notificationObject: modelData
+                            entry: modelData
                             expanded: true
                             onlyNotification: root.notificationCount === 1
                             width: ListView.view.width
