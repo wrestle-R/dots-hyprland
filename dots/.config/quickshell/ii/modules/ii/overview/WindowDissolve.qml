@@ -93,6 +93,29 @@ Scope {
                 WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
                 mask: Region {}
 
+                // Native kill mode has no timeout or blank-click event. Explain
+                // Escape while previews exist without inferring state afterwards.
+                Rectangle {
+                    visible: !root.selected
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top
+                    anchors.topMargin: 48
+                    width: Math.min(parent.width - 24, hint.implicitWidth + 32)
+                    height: hint.implicitHeight + 20
+                    radius: 16
+                    color: "#ed221f20"
+                    Text {
+                        id: hint
+                        anchors.centerIn: parent
+                        width: parent.width - 32
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 14
+                        color: "#fff6ef"
+                        text: "Force close  ·  Click a window or press Esc to cancel, even after this hint fades"
+                    }
+                }
+
                 Repeater {
                     model: overlay.windows
                     delegate: Item {
