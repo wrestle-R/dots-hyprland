@@ -19,7 +19,16 @@ Rectangle {
     readonly property bool ready: current.ok && current.connected && current.logged_in && !current.needs_reconnect
     readonly property bool playing: current.status === "playing"
     readonly property bool busy: action.running
-    readonly property color green: "#1ed760"
+    readonly property color green: Appearance.colors.colPrimary
+    readonly property string status: {
+        if (busy) return "Working…";
+        if (!current.ok) return "Offline";
+        if (!current.logged_in) return "Sign in";
+        if (!ready) return "Reconnect";
+        if (playing) return "Playing";
+        if (current.status === "paused") return "Paused";
+        return current.status === "buffering" ? "Buffering…" : "Ready";
+    }
     readonly property string helperPath: FileUtils.trimFileProtocol(`${Directories.config}/hypr/custom/scripts/spotify-sidebar.py`)
     implicitHeight: content.implicitHeight + 24
     radius: 15
@@ -27,6 +36,11 @@ Rectangle {
     border.color: Appearance.colors.colLayer0Border
 
     component PlayerButton: RippleButton {
+        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked(); }
+        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked(); }
+        scale: down ? 0.92 : 1
+        Behavior on scale { NumberAnimation { duration: 100 } }
+        opacity: enabled ? 1 : 0.45
         focusPolicy: Qt.StrongFocus
         colBackground: activeFocus ? Appearance.colors.colLayer1Hover : "transparent"
     }
@@ -100,14 +114,14 @@ Rectangle {
             spacing: 7
             MaterialSymbol { text: "music_note"; iconSize: 19; color: root.green }
             StyledText {
-                text: "Spotify TUI"
+                text: "Spotify"
                 font.pixelSize: 12
                 font.weight: Font.DemiBold
             }
             StyledText {
                 Layout.fillWidth: true
-                text: root.busy ? "Working…" : !root.ready ? "" : root.playing ? "Playing" : root.current.status === "paused" ? "Paused" : root.current.status === "buffering" ? "Buffering…" : "Ready"
-                font.pixelSize: 11
+                text: root.status
+                font.pixelSize: 12
                 color: Appearance.colors.colSubtext
             }
             PlayerButton {
@@ -119,7 +133,7 @@ Rectangle {
                 onClicked: root.run("open")
                 contentItem: StyledText {
                     text: "Open player  ↗"
-                    font.pixelSize: 11
+                    font.pixelSize: 12
                     color: root.green
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
@@ -137,7 +151,7 @@ Rectangle {
                 StyledText {
                     objectName: "spotifyTrackTitle"
                     Layout.fillWidth: true
-                    text: root.current.title || "Your music, right here"
+                    text: root.current.title || (root.ready ? "No track selected" : "Spotify TUI")
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     font.pixelSize: 14
@@ -145,16 +159,16 @@ Rectangle {
                 }
                 StyledText {
                     Layout.fillWidth: true
-                    text: root.current.artist || (root.ready ? "Pick a song in the player" : "Open player to get started")
+                    text: root.current.artist || (root.ready ? "Choose a track in the player" : "Playback controls unavailable")
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    font.pixelSize: 11
+                    font.pixelSize: 12
                     color: Appearance.colors.colSubtext
                 }
             }
             PlayerButton {
                 objectName: "spotifyPrevious"
-                implicitWidth: 31; implicitHeight: 36
+                implicitWidth: 34; implicitHeight: 38
                 enabled: root.ready && !root.busy
                 Accessible.name: "Previous song"
                 onClicked: root.run("previous")
@@ -163,21 +177,24 @@ Rectangle {
             }
             PlayerButton {
                 objectName: "spotifyPlayPause"
-                implicitWidth: 37; implicitHeight: 37
+                implicitWidth: 40; implicitHeight: 40
+                buttonRadius: 20
+                colBackground: activeFocus ? Appearance.colors.colPrimaryHover : root.green
                 enabled: root.ready && !root.busy
                 Accessible.name: root.playing ? "Pause" : "Resume"
                 onClicked: root.run("toggle_pause")
                 contentItem: MaterialSymbol {
                     text: root.playing ? "pause" : "play_arrow"
-                    iconSize: 27
-                    color: root.green
+                    iconSize: 25
+                    verticalAlignment: Text.AlignVCenter
+                    color: Appearance.colors.colOnPrimary
                     horizontalAlignment: Text.AlignHCenter
                 }
                 SidebarToolTip { horizontalBounds: root; visible: root.active && parent.hovered; text: root.playing ? "Pause" : "Resume" }
             }
             PlayerButton {
                 objectName: "spotifyNext"
-                implicitWidth: 31; implicitHeight: 36
+                implicitWidth: 34; implicitHeight: 38
                 enabled: root.ready && !root.busy
                 Accessible.name: "Next song"
                 onClicked: root.run("next")
@@ -188,7 +205,8 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 7
-            StyledText { text: root.timeLabel(root.current.position_ms); font.pixelSize: 10; color: Appearance.colors.colSubtext }
+            visible: root.ready && root.current.duration_ms > 0
+            StyledText { text: root.timeLabel(root.current.position_ms); font.pixelSize: 12; color: Appearance.colors.colSubtext }
             Slider {
                 id: progress
                 objectName: "spotifySeek"
@@ -202,7 +220,8 @@ Rectangle {
                 focusPolicy: Qt.StrongFocus
                 enabled: root.ready && !root.busy && root.current.duration_ms > 0
                 Accessible.name: "Song position"
-                onMoved: root.run("seek", Math.round(value))
+                onMoved: if (!pressed) root.run("seek", Math.round(value))
+                onPressedChanged: if (!pressed && enabled) root.run("seek", Math.round(value))
                 background: Rectangle {
                     x: progress.leftPadding
                     y: progress.topPadding + (progress.availableHeight - height) / 2
@@ -219,15 +238,15 @@ Rectangle {
                     color: progress.activeFocus || progress.hovered || progress.pressed ? root.green : "transparent"
                 }
             }
-            StyledText { text: root.timeLabel(root.current.duration_ms); font.pixelSize: 10; color: Appearance.colors.colSubtext }
+            StyledText { text: root.timeLabel(root.current.duration_ms); font.pixelSize: 12; color: Appearance.colors.colSubtext }
         }
         StyledText {
             Layout.fillWidth: true
             visible: text.length > 0
-            text: root.errorText || (!root.current.ok ? root.current.message || "Player unavailable" : !root.ready ? "Open player and press c to reconnect" : "")
+            text: root.errorText || (!root.current.ok ? root.current.message || "Player unavailable" : !root.current.logged_in ? "Sign in from the player" : !root.ready ? "Open player and press c to reconnect" : "")
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            font.pixelSize: 11
+            font.pixelSize: 12
             color: Appearance.colors.colSubtext
         }
     }
