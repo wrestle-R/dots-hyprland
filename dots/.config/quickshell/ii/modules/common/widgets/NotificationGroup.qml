@@ -161,7 +161,7 @@ MouseArea { // Notification group area
             ColumnLayout { // Content
                 Layout.fillWidth: true
                 spacing: expanded ? (root.multipleNotifications ? 
-                    (notificationGroup?.notifications[root.notificationCount - 1].image != "") ? 35 : 
+                    (notificationGroup?.notifications[root.notificationCount - 1]?.image != "") ? 35 :
                     5 : 0) : 0
                 // spacing: 00
                 Behavior on spacing {
@@ -222,30 +222,45 @@ MouseArea { // Notification group area
                     }
                 }
 
-                StyledListView { // Notification body (expanded)
-                    id: notificationsColumn
-                    implicitHeight: contentHeight
+                ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: expanded ? 5 : 3
-                    // clip: true
-                    interactive: false
-                    Behavior on spacing {
-                        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                    visible: !root.expanded
+                    spacing: 2
+                    Repeater {
+                        model: root.expanded ? [] : root.notifications.slice(-2).reverse()
+                        StyledText {
+                            required property var modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: index === 0 ? Appearance.colors.colOnLayer2 : Appearance.colors.colSubtext
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: {
+                                const title = root.multipleNotifications ? modelData?.summary : "";
+                                const body = (modelData?.body ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+                                return [title, body].filter(Boolean).join("  ·  ");
+                            }
+                        }
                     }
-                    model: ScriptModel {
-                        values: root.expanded ? root.notifications.slice().reverse() : 
-                            root.notifications.slice().reverse().slice(0, 2)
-                    }
-                    delegate: NotificationItem {
-                        required property int index
-                        required property var modelData
-                        notificationObject: modelData
-                        expanded: root.expanded
-                        onlyNotification: (root.notificationCount === 1)
-                        opacity: (!root.expanded && index == 1 && root.notificationCount > 2) ? 0.5 : 1
-                        visible: root.expanded || (index < 2)
-                        anchors.left: parent?.left
-                        anchors.right: parent?.right
+                }
+                Loader {
+                    Layout.fillWidth: true
+                    active: root.expanded
+                    visible: active
+                    sourceComponent: StyledListView {
+                        implicitHeight: contentHeight
+                        interactive: false
+                        spacing: 5
+                        model: ScriptModel { values: root.notifications.slice().reverse() }
+                        delegate: NotificationItem {
+                            required property int index
+                            required property var modelData
+                            notificationObject: modelData
+                            expanded: true
+                            onlyNotification: root.notificationCount === 1
+                            width: ListView.view.width
+                        }
                     }
                 }
 
