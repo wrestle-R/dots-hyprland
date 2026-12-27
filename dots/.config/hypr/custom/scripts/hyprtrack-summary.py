@@ -1,35 +1,51 @@
 #!/usr/bin/env python3
 """Read local activity totals and passive network counters for the sidebar."""
 
-import argparse
 from datetime import datetime, timedelta, timezone
 import json
-from pathlib import Path
-import sqlite3
+import os
 import sys
 import time
 
 
 IST = timezone(timedelta(hours=5, minutes=30))
-DEFAULT_DATABASE = Path.home() / ".local/bin/hyprtrack/collector/hyprtrack.db"
 
 
 def parse_timestamp(value):
-    result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    result = datetime.fromisoformat(value)
     if result.tzinfo is None:
         raise ValueError("Timestamp has no timezone")
     return result.astimezone(IST)
 
 
+def local_time(value):
+    # The collector writes fixed-offset IST. Keep arithmetic in local wall
+    # time, converting only records imported with a different offset.
+    if len(value) >= 25 and value.endswith("+05:30"):
+        stamp = datetime.fromisoformat(value[:-6])
+        if stamp.tzinfo is None:
+            return stamp
+    return parse_timestamp(value).replace(tzinfo=None)
+
+
 def summarize(database, now=None):
+    import sqlite3
+    from urllib.parse import quote_from_bytes
+
     now = (now or datetime.now(IST)).astimezone(IST)
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     start = midnight - timedelta(days=6)
     buckets = [0.0] * 7
     latest = None
+    local_start = start.replace(tzinfo=None)
+    local_now = now.replace(tzinfo=None)
+    boundaries = [local_start + timedelta(days=i) for i in range(8)]
+    minute = timedelta(minutes=1)
     # mode=ro never creates a missing database. Do not use immutable=1 on a
     # live collector database: committed WAL pages must remain visible.
-    connection = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+    # Path.as_uri imports the HTTP request stack on this interpreter.
+    uri = "file:" + quote_from_bytes(os.fsencode(os.path.realpath(database))) + "?mode=ro"
+    connection = sqlite3.connect(uri, uri=True, timeout=1)
     try:
         connection.execute("PRAGMA query_only = ON")
         connection.execute("BEGIN")
@@ -43,26 +59,40 @@ def summarize(database, now=None):
         # Read timestamps only, never app names, window titles or browser URLs.
         # julianday also handles offset-equivalent RFC3339 timestamps correctly.
         end_expression = f"COALESCE({end_column}, {seen_column}, datetime(sampled_at, '+1 minute'))"
+        # Use the collector's end-time index to discard older closed sessions.
+        # Leave a margin for UTC offsets and keep all open/legacy rows. The
+        # exact overlap check below still decides which timestamps count.
+        earliest = (start - timedelta(days=2)).date().isoformat()
         query = f"""SELECT sampled_at, {end_column}, {seen_column}
                     FROM activity_samples
-                    WHERE julianday(sampled_at) <= julianday(?)
+                    WHERE ({end_column} IS NULL OR {end_column} >= ?)
+                      AND julianday(sampled_at) <= julianday(?)
                       AND julianday({end_expression}) >= julianday(?)"""
-        for sampled, ended, seen in connection.execute(query, (now.isoformat(), start.isoformat())):
-            sample_start = parse_timestamp(sampled)
-            sample_end = parse_timestamp(ended or seen) if ended or seen else sample_start + timedelta(minutes=1)
-            checkpoint = parse_timestamp(seen or ended or sampled)
-            latest = max(latest, checkpoint) if latest else checkpoint
-            cursor = max(sample_start, start)
-            stop = min(sample_end, now)
+        previous_end = sample_end = None
+        for sampled, ended, seen in connection.execute(query, (earliest, now.isoformat(), start.isoformat())):
+            # A focus change closes one interval and opens the next at the same instant.
+            sample_start = (sample_end if sample_end is not None and sampled == previous_end
+                            else local_time(sampled))
+            sample_end = local_time(ended or seen) if ended or seen else sample_start + minute
+            previous_end = ended or seen
+            checkpoint = local_time(seen) if seen and ended and seen != ended else (
+                sample_end if ended or seen else sample_start)
+            if latest is None or checkpoint > latest:
+                latest = checkpoint
+            cursor = local_start if sample_start < local_start else sample_start
+            stop = local_now if sample_end > local_now else sample_end
+            index = (cursor - local_start).days
             while cursor < stop:
-                boundary = cursor.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
-                end = min(stop, boundary)
-                index = (cursor.date() - start.date()).days
-                if 0 <= index < 7:
-                    buckets[index] += (end - cursor).total_seconds() / 60
+                boundary = boundaries[index + 1]
+                end = stop if stop < boundary else boundary
+                buckets[index] += (end - cursor).total_seconds() / 60
                 cursor = end
+                index += 1
     finally:
         connection.close()
+
+    if latest is not None:
+        latest = latest.replace(tzinfo=IST)
 
     # HyprTrack's 7d overview averages days with recorded usage. Match that
     # definition, including today's partial day, instead of inventing a new one.
@@ -99,18 +129,24 @@ def today_internet(connection, midnight, now):
     return total
 
 
-def network_counters(sys_net=Path("/sys/class/net")):
+def read_counter(path):
+    with open(path, "rb") as stream:
+        return int(stream.read())
+
+
+def network_counters(sys_net="/sys/class/net"):
     """Read one physical interface layer only. No sockets, requests or probes."""
     counters = {}
-    for entry in sys_net.iterdir():
-        if not (entry / "device").exists():
+    for name in os.listdir(sys_net):
+        base = os.path.join(sys_net, name)
+        if not os.path.exists(base + "/device"):
             continue
         try:
-            if (entry / "operstate").read_text().strip() not in ("up", "unknown"):
-                continue
-            counters[entry.name] = (int((entry / "ifindex").read_text()),
-                int((entry / "statistics/rx_bytes").read_text()),
-                int((entry / "statistics/tx_bytes").read_text()))
+            with open(base + "/operstate", "rb") as stream:
+                if stream.read().strip() not in (b"up", b"unknown"):
+                    continue
+            counters[name] = tuple(read_counter(base + suffix) for suffix in
+                                   ("/ifindex", "/statistics/rx_bytes", "/statistics/tx_bytes"))
         except (OSError, ValueError):
             continue
     return counters
@@ -152,14 +188,24 @@ def watch_speed():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
-    parser.add_argument("--watch-speed", action="store_true", help="Passively sample local byte counters once per second")
-    args = parser.parse_args()
-    if args.watch_speed:
+    # The continuous speed display never opens the activity database.
+    if sys.argv[1:] == ["--watch-speed"]:
         return watch_speed()
+
+    import sqlite3
+
+    database = os.path.expanduser("~/.local/bin/hyprtrack/collector/hyprtrack.db")
+    if len(sys.argv) > 1:
+        import argparse
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--database", default=database)
+        parser.add_argument("--watch-speed", action="store_true", help="Passively sample local byte counters once per second")
+        args = parser.parse_args()
+        if args.watch_speed:
+            return watch_speed()
+        database = args.database
     try:
-        result = summarize(args.database)
+        result = summarize(database)
     except (OSError, sqlite3.Error, ValueError, TypeError, OverflowError):
         # Keep private paths and database contents out of shell notifications/logs.
         print(json.dumps({"ok": False, "message": "Usage unavailable. Check the HyprTrack database."}))

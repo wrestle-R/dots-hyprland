@@ -62,7 +62,7 @@ Rectangle {
     onPreviewStateChanged: { watcher.running = active && previewState === null; }
     Process {
         id: watcher
-        command: ["python3", root.helperPath, "watch"]
+        command: ["python3", "-S", root.helperPath, "watch"]
         running: root.active && root.previewState === null
         stdout: SplitParser {
             onRead: line => {

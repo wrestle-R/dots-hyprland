@@ -51,7 +51,7 @@ ColumnLayout {
     }
     Process {
         id: reader
-        command: ["python3", root.helperPath]
+        command: ["python3", "-S", root.helperPath]
         onStarted: timeout.restart()
         onExited: (code, status) => {
             timeout.stop();
@@ -87,7 +87,7 @@ ColumnLayout {
 
     Process {
         id: speedReader
-        command: ["python3", root.helperPath, "--watch-speed"]
+        command: ["python3", "-S", root.helperPath, "--watch-speed"]
         running: root.active
         stdout: SplitParser {
             onRead: line => {

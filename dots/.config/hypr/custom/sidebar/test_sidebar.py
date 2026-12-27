@@ -63,6 +63,19 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(self.result()["todayMinutes"], 30)
         self.assertEqual(self.result()["days"][-2]["minutes"], 15)
 
+    def test_mixed_offsets_preserve_fractional_checkpoints_and_today(self):
+        self.add("2026-10-25T23:59:30.500+05:30", "2026-10-25T18:30:30.500Z")
+        self.add("2026-10-25T18:30:30.500Z", seen="2026-10-26T00:16:30.500+05:45")
+        result = self.result()
+        self.assertEqual(result["days"][-2]["minutes"], 0.49)
+        self.assertEqual(result["todayMinutes"], 1.51)
+        self.assertEqual(result["latestAt"], "2026-10-26T00:01:30.500000+05:30")
+
+    def test_missing_offset_remains_an_error(self):
+        self.add("2026-10-26T01:59:00.000", "2026-10-26T07:30:30.000+05:30")
+        with self.assertRaisesRegex(ValueError, "no timezone"):
+            self.result()
+
     def test_range_crossing_start_is_clipped(self):
         self.add("2026-10-19T23:00:00+05:30", "2026-10-20T01:00:00+05:30")
         self.add("2026-10-19T09:00:00+05:30", "2026-10-19T12:00:00+05:30")
@@ -70,6 +83,24 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(result["days"][0]["minutes"], 60)
         self.assertEqual(sum(day["minutes"] for day in result["days"]), 60)
         self.assertEqual(result["averageMinutes"], 60)
+
+    def test_indexed_week_keeps_offsets_and_long_sessions(self):
+        self.connection.execute("CREATE INDEX by_end ON activity_samples(ended_at)")
+        # Ends at 00:15 IST, even though the recorded end date is the day before.
+        self.add("2026-09-01T12:00:00Z", "2026-10-19T06:45:00-12:00")
+        self.add("2026-10-26T10:00:00+05:30", seen="2026-10-26T10:15:00+05:30")
+        self.add("2026-10-26T10:15:00+05:30")
+        result = self.result()
+        self.assertEqual(result["days"][0]["minutes"], 15)
+        self.assertEqual(result["todayMinutes"], 16)
+        self.assertEqual(result["latestAt"], "2026-10-26T10:15:00+05:30")
+
+    def test_minute_only_schema_without_end_index(self):
+        self.connection.execute("DROP TABLE activity_samples")
+        self.connection.execute("CREATE TABLE activity_samples(sampled_at TEXT)")
+        self.connection.execute("INSERT INTO activity_samples VALUES ('2026-10-26T11:59:30+05:30')")
+        self.connection.commit()
+        self.assertEqual(self.result()["todayMinutes"], 0.5)
 
     def test_legacy_minute_fallback_and_empty_state(self):
         self.assertEqual(self.result()["averageMinutes"], 0)
@@ -86,6 +117,16 @@ class SummaryTests(unittest.TestCase):
         with self.assertRaises(sqlite3.OperationalError):
             summary.summarize(missing, self.now)
         self.assertFalse(missing.exists())
+
+    def test_database_path_preserves_literal_uri_characters(self):
+        self.add("2026-10-26T11:00:00+05:30", "2026-10-26T11:45:00+05:30")
+        alias = self.database.parent / "usage ?mode=rw#100% café.db"
+        alias.symlink_to(self.database)
+        self.assertEqual(summary.summarize(str(alias), self.now), self.result())
+        self.connection.close()
+        alias.unlink()
+        self.database.rename(alias)
+        self.assertEqual(summary.summarize(str(alias), self.now)["todayMinutes"], 45)
 
     def test_committed_wal_data_is_visible(self):
         self.connection.execute("PRAGMA journal_mode=WAL")

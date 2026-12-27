@@ -4,7 +4,10 @@
     "10ee48b2a3f0bab4eaea1fd9790897f1e7db33af1feaf40299f6f72b761594af",
     "e100b0e01b068a1a6f24365ff8594e0c1b121b2a88d90805f53308cbefb03b68"
   ],
-  "quickshell/ii/modules/common/Directories.qml": "2839b33b2c7cf81afbe2a55b8bab90bdd8d2441ea901654c5f212127a292f74d",
+  "quickshell/ii/modules/common/Directories.qml": [
+    "2839b33b2c7cf81afbe2a55b8bab90bdd8d2441ea901654c5f212127a292f74d",
+    "0f391cb374af995c3c3230bc59ba3a8f9a9aa60d0850b7398ffc545ae15a3547"
+  ],
   "quickshell/ii/services/ConflictKiller.qml": [
     "97534957cb3e2dc2b9adc6853e6c831072138843f93e95a140fe96fcd0ff01d5",
     "4a2c007294b90e893ad68e3b2add312606c0ce73618122bc8bdd2e2cb5fd870e"

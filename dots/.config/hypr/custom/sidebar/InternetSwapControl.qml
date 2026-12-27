@@ -28,7 +28,7 @@ RowLayout {
     }
     Process {
         id: watcher
-        command: ["python3", root.helperPath, "watch"]
+        command: ["python3", "-S", root.helperPath, "watch"]
         running: root.active
         stdout: SplitParser {
             onRead: line => {

@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Private local bridge to Internet Swap; never probes or changes Wi-Fi itself."""
-import json, os, socket, subprocess, sys, tempfile, time
-from pathlib import Path
+import json, os, socket, sys, time
 
 def request(command):
-    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", str(Path(tempfile.gettempdir()) / ("internet-swap-" + os.environ.get("USER", "")))))
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime is None:
+        import tempfile
+        runtime = os.path.join(tempfile.gettempdir(), "internet-swap-" + os.environ.get("USER", ""))
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.settimeout(3)
-        client.connect(str(runtime / "internet-swap/socket"))
+        client.connect(os.path.join(runtime, "internet-swap/socket"))
         client.sendall((command + "\n").encode())
         with client.makefile("rb") as stream:
             result = json.loads(stream.readline(262144))
+    if not isinstance(result, dict):
+        raise ValueError("Invalid Internet Swap response")
     if "error" in result:
         raise ValueError(result["error"])
     return result
@@ -18,6 +22,8 @@ def request(command):
 def main():
     action = sys.argv[1] if len(sys.argv) == 2 else "status"
     if action == "open":
+        import subprocess
+        from pathlib import Path
         for name in ("internet-swap.AppImage", "internet-swap"):
             binary = Path.home() / ".local/bin" / name
             if binary.is_file():
