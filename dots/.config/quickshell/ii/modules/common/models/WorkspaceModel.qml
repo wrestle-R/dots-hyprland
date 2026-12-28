@@ -27,7 +27,8 @@ NestableObject {
         const available = new Set(ids);
         return Array.from({length: root.shownCount}, (_, i) => available.has(root.getWorkspaceIdAt(i)));
     }
-    readonly property list<var> biggestWindow: Array.from({length: root.shownCount},
+    // Keep the JS array intact. Each cell reads it by index on client changes.
+    readonly property var biggestWindow: Array.from({length: root.shownCount},
         (_, i) => HyprlandData.biggestWindowForWorkspace(root.getWorkspaceIdAt(i)))
 
     function getWorkspaceId(group, index) {

@@ -18,9 +18,9 @@ ShellRoot {
         Bar.Resource { id: gauge; percentage: 0.42; iconName: "memory"; warningThreshold: 90 }
     }
     function check(ok, why) { if (!ok) throw Error(why); }
-    function windows(name, title) {
-        const clients = [{address:"0x1", workspace:{id:1}, size:[800,600], monitor:0, class:name, title:title}];
-        check(HyprlandData.acceptBatch([JSON.stringify(clients), "[]", "{}", '[{"id":1}]', '{"id":1}'].join("\n\n\n")), "snapshot");
+    function windows(name, title, workspace = 1) {
+        const clients = [{address:"0x1", workspace:{id:workspace}, size:[800,600], monitor:0, class:name, title:title}];
+        check(HyprlandData.acceptBatch([JSON.stringify(clients), "[]", "{}", JSON.stringify([{id:workspace}]), '{"id":1}'].join("\n\n\n")), "snapshot");
     }
     Component.onCompleted: Config.blockWrites = true
     Timer {
@@ -66,6 +66,10 @@ ShellRoot {
             test.check(first.biggestWindow.title === "title199" && first.mainAppIconSource === icon, "title refresh");
             test.windows("firefox", "three");
             test.check(first.appClass === "firefox", "stale class");
+            test.windows("firefox", "four", 2);
+            test.check(!first.biggestWindow && bar.icons.itemAt(1).appClass === "firefox", "move");
+            test.check(HyprlandData.acceptBatch(['[]', '[]', '{}', '[]', '{"id":1}'].join("\n\n\n")), "close");
+            test.check(!bar.icons.itemAt(1).biggestWindow, "stale icon after close");
             prefs.shown = 4;
             test.check(bar.icons.count === 4, "resize");
             prefs.showAppIcons = false;
