@@ -87,10 +87,6 @@ Singleton {
         onExited: root.ddcDetectFinished()
     }
 
-    Process {
-        id: setProc
-    }
-
     component BrightnessMonitor: QtObject {
         id: monitor
 
@@ -110,38 +106,47 @@ Singleton {
         }
 
         Behavior on multipliedBrightness {
-            enabled: monitor.animateChanges
+            enabled: monitor.ready && monitor.animateChanges
             NumberAnimation {
                 duration: 200
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: Appearance.animationCurves.expressiveEffects
             }
         }
-        onMultipliedBrightnessChanged: {
-            if (monitor.animationEnabled) syncBrightness();
-            else setTimer.restart();
+
+        // Animate continuously, but wake the helper only at hardware steps.
+        readonly property string commandValue: {
+            if (isDdc) return String(Math.max(Math.floor(multipliedBrightness * rawMaxBrightness), 1));
+            const percent = Math.floor(multipliedBrightness * 100);
+            return percent > 0 ? percent + "%" : "1"; // raw minimum, never black
         }
+        onCommandValueChanged: if (ready) setTimer.restart()
 
         function initialize() {
             monitor.ready = false;
             const match = root.ddcMonitors.find(m => m.name === screen.name && !root.monitors.slice(0, root.monitors.indexOf(this)).some(mon => mon.busNum === m.busNum));
             isDdc = !!match;
             busNum = match?.busNum ?? "";
-            initProc.command = isDdc ? ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"] : ["sh", "-c", `echo "a b c $(brightnessctl g) $(brightnessctl m)"`];
+            initProc.command = isDdc ? ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"]
+                                     : ["brightnessctl", "--class", "backlight", "-m", "info"];
             initProc.running = true;
         }
 
         readonly property Process initProc: Process {
-            stdout: SplitParser {
-                onRead: data => {
-                    const [, , , current, max] = data.split(" ");
-                    monitor.rawMaxBrightness = parseInt(max);
-                    monitor.brightness = parseInt(current) / monitor.rawMaxBrightness;
+            stdout: StdioCollector {}
+            onExited: code => {
+                const data = monitor.initProc.stdout.text.trim();
+                const fields = monitor.isDdc ? data.split(/\s+/) : data.split(",");
+                const current = Number(fields[monitor.isDdc ? 3 : 2] || NaN);
+                const max = Number(fields[4]);
+                if (code === 0 && fields.length === 5 && Number.isInteger(max) && max > 0 &&
+                        Number.isInteger(current) && current >= 0 && current <= max) {
+                    // A hardware read must not animate from zero or write back.
+                    monitor.rawMaxBrightness = max;
+                    monitor.brightness = current / max;
                     monitor.ready = true;
                 }
-            }
-            onExited: (exitCode, exitStatus) => {
-                initializeMonitor(root.monitors.indexOf(monitor) + 1);
+                root.initializeMonitor(root.monitors.indexOf(monitor) + 1);
             }
         }
 
@@ -149,22 +154,22 @@ Singleton {
         property var setTimer: Timer {
             id: setTimer
             interval: monitor.isDdc ? 300 : 0
-            onTriggered: {
-                syncBrightness();
+            onTriggered: monitor.syncBrightness()
+        }
+
+        readonly property Process writer: Process {
+            property bool pending: false
+            onExited: {
+                if (pending && !setTimer.running) monitor.syncBrightness();
             }
         }
 
         function syncBrightness() {
-            const brightnessValue = Math.max(monitor.multipliedBrightness, 0);
-            if (isDdc) {
-                const rawValueRounded = Math.max(Math.floor(brightnessValue * monitor.rawMaxBrightness), 1);
-                setProc.exec(["ddcutil", "-b", busNum, "setvcp", "10", rawValueRounded]);
-            } else {
-                const valuePercentNumber = Math.floor(brightnessValue * 100);
-                let valuePercent = `${valuePercentNumber}%`;
-                if (valuePercentNumber == 0) valuePercent = "1"; // Prevent fully black
-                setProc.exec(["brightnessctl", "--class", "backlight", "s", valuePercent, "--quiet"])
-            }
+            // A slow write must not drop the final frame of an adjustment.
+            writer.pending = writer.running;
+            if (writer.pending || !ready) return;
+            writer.exec(isDdc ? ["ddcutil", "-b", busNum, "setvcp", "10", commandValue]
+                              : ["brightnessctl", "--class", "backlight", "s", commandValue, "--quiet"]);
         }
 
         function setBrightness(value: real): void {
