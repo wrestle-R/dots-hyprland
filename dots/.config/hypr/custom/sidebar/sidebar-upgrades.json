@@ -19,7 +19,8 @@
   "quickshell/ii/services/Notifications.qml": [
     "540d290548383b1d6836df811e70ee6cc56a0fdb2a5aedea535e6264f63cabbf",
     "6e5863ecf221a33ed38c3e384023af40146b101ecbd120dbb8ddbd5bfc176c91",
-    "12718446877818ad4a350bb9ea7d3e7eeab2f486515ecea29c8b4af4d4202be9"
+    "12718446877818ad4a350bb9ea7d3e7eeab2f486515ecea29c8b4af4d4202be9",
+    "9af6fd4770f883ba10a322063972aee5fdcb8a98b6b7e166182b81e6cf753641"
   ],
   "quickshell/ii/modules/common/widgets/NotificationListView.qml": [
     "33861a8b5337dc8faa94a6fbade5a9f18d32189fbc9d3a1959dccee1551b16cf",

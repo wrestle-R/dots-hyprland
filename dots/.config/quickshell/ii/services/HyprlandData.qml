@@ -16,6 +16,7 @@ Singleton {
     property var addresses: []
     property var windowByAddress: ({})
     property var largestByWorkspace: ({})
+    property var lastWorkspaceByMonitor: ({})
     property var workspaces: []
     property var workspaceIds: []
     property var workspaceById: ({})
@@ -68,8 +69,18 @@ Singleton {
 
     function updateAll() {
         titleRefresh.stop();
-        if (batch.running) pending = true;
-        else batch.running = true;
+        if (reading || batch.running) {
+            pending = true;
+            return;
+        }
+        pending = false;
+        if (!control.path || retryDelay.running) {
+            batch.running = true;
+            return;
+        }
+        reading = true;
+        deadline.restart();
+        control.connected = true;
     }
 
     function biggestWindowForWorkspace(workspaceId) {
@@ -96,51 +107,68 @@ Singleton {
     // One IPC batch per frame. Parse only changed parts and retain the last
     // valid snapshot if a command fails or the batch is incomplete.
     property bool pending: false
-    property var snapshots: ({})
+    property var snapshots: []
 
-    function readReply(key, text, valid) {
-        if (!text || text === snapshots[key]) return null;
-        let data;
-        try { data = JSON.parse(text); } catch (error) { return null; }
-        if (!valid(data)) return null;
-        snapshots[key] = text;
-        return data;
-    }
-
+    // Parse changed documents before publishing any of them. A socket read
+    // may end in the middle of a document, even immediately after a brace.
     function acceptBatch(text) {
-        // hyprctl separates the pretty-printed JSON documents with blank lines.
         const parts = text.trim().split(/\n{3,}/);
-        if (parts.length !== 5) return;
-        const clients = readReply("clients", parts[0],
-            rows => Array.isArray(rows) && rows.every(win => typeof win?.address === "string"));
+        if (parts.length !== 5) return false;
+        let clients, displays, surfaces, spaces, active;
+        const withIds = rows => Array.isArray(rows) && rows.every(row => Number.isInteger(row?.id));
+        try {
+            if (parts[0] !== snapshots[0]) {
+                clients = JSON.parse(parts[0]);
+                if (!Array.isArray(clients) || !clients.every(win => typeof win?.address === "string")) return false;
+            }
+            if (parts[1] !== snapshots[1]) {
+                displays = JSON.parse(parts[1]);
+                if (!withIds(displays)) return false;
+            }
+            if (parts[2] !== snapshots[2]) {
+                surfaces = JSON.parse(parts[2]);
+                if (!surfaces || typeof surfaces !== "object" || Array.isArray(surfaces)) return false;
+            }
+            if (parts[3] !== snapshots[3]) {
+                spaces = JSON.parse(parts[3]);
+                if (!withIds(spaces)) return false;
+            }
+            if (parts[4] !== snapshots[4]) {
+                active = JSON.parse(parts[4]);
+                if (!Number.isInteger(active?.id)) return false;
+            }
+        } catch (error) { return false; }
+        snapshots = parts;
         if (clients) {
             const byAddress = {};
             // All ten bar cells and the active-window label share this pass.
             // Keep the first window on equal areas, as in the original reduce.
             const largest = {};
             const areas = {};
+            const last = {};
             for (const win of clients) {
                 byAddress[win.address] = win;
                 const id = win.workspace?.id;
+                if (Number.isInteger(id) && id > (last[win.monitor] ?? 0))
+                    last[win.monitor] = id;
                 const area = (win.size?.[0] ?? 0) * (win.size?.[1] ?? 0);
                 if (Number.isInteger(id) && area > (areas[id] ?? 0)) {
                     areas[id] = area;
                     largest[id] = win;
                 }
             }
+            const monitorsWithWindows = Object.keys(last);
+            if (monitorsWithWindows.length !== Object.keys(lastWorkspaceByMonitor).length ||
+                    monitorsWithWindows.some(key => last[key] !== lastWorkspaceByMonitor[key]))
+                lastWorkspaceByMonitor = last;
             largestByWorkspace = largest;
             windowList = clients;
             windowByAddress = byAddress;
             if (clients.length !== addresses.length || clients.some((win, i) => win.address !== addresses[i]))
                 addresses = clients.map(win => win.address);
         }
-        const withIds = rows => Array.isArray(rows) && rows.every(row => Number.isInteger(row?.id));
-        const displays = readReply("monitors", parts[1], withIds);
         if (displays) monitors = displays;
-        const surfaces = readReply("layers", parts[2],
-            data => data !== null && typeof data === "object" && !Array.isArray(data));
         if (surfaces) layers = surfaces;
-        const spaces = readReply("workspaces", parts[3], withIds);
         if (spaces) {
             const visible = spaces.filter(ws => ws.id >= 1 && ws.id <= 100);
             const byId = {};
@@ -151,23 +179,62 @@ Singleton {
             if (ids.length !== workspaceIds.length || ids.some((id, i) => id !== workspaceIds[i]))
                 workspaceIds = ids;
         }
-        const active = readReply("activeworkspace", parts[4], ws => Number.isInteger(ws?.id));
         if (active) activeWorkspace = active;
+        return true;
+    }
+
+    readonly property string query: "j/clients ; j/monitors ; j/layers ; j/workspaces ; j/activeworkspace"
+    property bool reading: false
+
+    function finish(success) {
+        if (success) reconcile.restart();
+        if (pending) Qt.callLater(root.updateAll);
+    }
+
+    function fallback() {
+        if (!reading) return;
+        reading = false;
+        deadline.stop();
+        retryDelay.restart();
+        control.connected = false;
+        batch.running = true;
+    }
+
+    Timer { id: deadline; interval: 1000; onTriggered: root.fallback() }
+    Timer { id: retryDelay; interval: 30000 }
+
+    // Same read-only batch as hyprctl. Close as soon as the last JSON object
+    // arrives. A missing endpoint, short read or timeout uses the CLI instead.
+    Socket {
+        id: control
+        path: {
+            const dir = Quickshell.env("XDG_RUNTIME_DIR");
+            const instance = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE");
+            return dir && instance ? dir + "/hypr/" + instance + "/.socket.sock" : "";
+        }
+        onConnectionStateChanged: {
+            if (!connected || !root.reading) return;
+            write("[[BATCH]]" + root.query);
+            flush();
+        }
+        // Closing a QLocalSocket inside its error callback can reenter Qt teardown.
+        onError: if (root.reading) Qt.callLater(root.fallback)
+        parser: StdioCollector {
+            waitForEnd: false
+            onDataChanged: {
+                if (!root.reading || !/}\s*$/.test(text) || !root.acceptBatch(text)) return;
+                root.reading = false;
+                deadline.stop();
+                control.connected = false;
+                root.finish(true);
+            }
+        }
     }
 
     Process {
         id: batch
-        command: ["hyprctl", "--batch", "j/clients ; j/monitors ; j/layers ; j/workspaces ; j/activeworkspace"]
+        command: ["hyprctl", "--batch", root.query]
         stdout: StdioCollector {}
-        onExited: code => {
-            if (root.pending) {
-                root.pending = false;
-                Qt.callLater(root.updateAll);
-            }
-            if (code === 0) {
-                root.acceptBatch(batch.stdout.text);
-                reconcile.restart();
-            }
-        }
+        onExited: code => root.finish(code === 0 && root.acceptBatch(batch.stdout.text))
     }
 }

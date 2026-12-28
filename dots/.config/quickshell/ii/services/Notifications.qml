@@ -188,7 +188,8 @@ Singleton {
             }
             root.notify(newNotifObject);
             // console.log(notifToString(newNotifObject));
-            notifFileView.setText(stringifyList(root.list));
+            // Transient popups never enter the saved history.
+            if (!newNotifObject.isTransient) notifFileView.setText(stringifyList(root.list));
         }
     }
 
@@ -235,7 +236,8 @@ Singleton {
         // Dismissing native entries can synchronously invalidate their wrappers.
         // Publish the survivors first, then acknowledge each removed ID once.
         root.list = root.list.filter(item => !wanted.has(item.notificationId));
-        notifFileView.setText(stringifyList(root.list));
+        if (removed.some(item => !item.isTransient))
+            notifFileView.setText(stringifyList(root.list));
         for (const item of removed) {
             if (item.notification?.tracked) item.notification.dismiss();
             if (!all) root.discard(item.notificationId);

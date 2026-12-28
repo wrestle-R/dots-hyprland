@@ -163,6 +163,9 @@ python3 -m unittest discover -s personal -p 'test_*.py'
 python3 personal/verify-releases.py
 # In a graphical session with QuickShell, using simulated network events
 python3 personal/check-network.py
+python3 personal/check-workspaces.py
+# With dbus-run-session, gdbus and notify-send, using a private bus
+python3 personal/check-notifications.py
 ./setup personal-install doctor
 ```
 
