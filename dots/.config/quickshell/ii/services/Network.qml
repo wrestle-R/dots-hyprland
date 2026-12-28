@@ -65,10 +65,11 @@ Singleton {
 
     function rescanWifi(): void {
         wifiScanning = true;
-        rescanProcess.running = true;
+        root.requestNetworks(true);
     }
 
     function connectToWifiNetwork(accessPoint: WifiAccessPoint): void {
+        if (!accessPoint || connectProc.running || changePasswordProc.running) return;
         accessPoint.askingPassword = false;
         root.wifiConnectTarget = accessPoint;
         // We use this instead of `nmcli connection up SSID` because this also creates a connection profile
@@ -86,6 +87,8 @@ Singleton {
 
     function changePassword(network: WifiAccessPoint, password: string, username = ""): void {
         // TODO: enterprise wifi with username
+        if (!network || connectProc.running || changePasswordProc.running) return;
+        changePasswordProc.targetNetwork = network;
         network.askingPassword = false;
         changePasswordProc.exec({
             "environment": {
@@ -109,19 +112,19 @@ Singleton {
         stdout: SplitParser {
             onRead: line => {
                 // print(line)
-                getNetworks.running = true
+                root.requestNetworks()
             }
         }
         stderr: SplitParser {
             onRead: line => {
                 // print("err:", line)
-                if (line.includes("Secrets were required")) {
+                if (root.wifiConnectTarget && line.includes("Secrets were required")) {
                     root.wifiConnectTarget.askingPassword = true
                 }
             }
         }
         onExited: (exitCode, exitStatus) => {
-            root.wifiConnectTarget.askingPassword = (exitCode !== 0)
+            if (root.wifiConnectTarget) root.wifiConnectTarget.askingPassword = (exitCode !== 0)
             root.wifiConnectTarget = null
         }
     }
@@ -129,35 +132,52 @@ Singleton {
     Process {
         id: disconnectProc
         stdout: SplitParser {
-            onRead: getNetworks.running = true
+            onRead: root.requestNetworks()
         }
     }
 
     Process {
         id: changePasswordProc
-        onExited: { // Re-attempt connection after changing password
-            connectProc.running = false
-            connectProc.running = true
+        // A scan may remove the row while nmcli is updating the profile.
+        property WifiAccessPoint targetNetwork
+        onExited: code => {
+            const target = targetNetwork;
+            targetNetwork = null;
+            if (!target) return;
+            if (code === 0) root.connectToWifiNetwork(target);
+            else target.askingPassword = true;
         }
     }
 
-    Process {
-        id: rescanProcess
-        command: ["nmcli", "dev", "wifi", "list", "--rescan", "yes"]
-        stdout: SplitParser {
-            onRead: {
-                wifiScanning = false;
-                getNetworks.running = true;
-            }
-        }
-    }
-
-    // Status update
+    // A network transition emits several monitor lines in quick succession.
+    // Read one consistent status after each burst and never reset a live reader.
     function update() {
-        updateConnectionType.startCheck();
-        wifiStatusProcess.running = true
-        updateNetworkName.running = true;
-        updateNetworkStrength.running = true;
+        if (!refreshStatus.running) refreshStatus.start();
+    }
+
+    Timer {
+        id: refreshStatus
+        interval: 100
+        onTriggered: {
+            if (updateConnectionType.running || wifiStatusProcess.running || updateNetworkName.running) {
+                restart();
+                return;
+            }
+            updateConnectionType.running = true;
+            wifiStatusProcess.running = true;
+            updateNetworkName.running = true;
+            root.requestNetworks();
+        }
+    }
+
+    function requestNetworks(force = false) {
+        if (getNetworks.running) {
+            getNetworks.pending = true;
+            getNetworks.forcePending = getNetworks.forcePending || force;
+            return;
+        }
+        getNetworks.mode = force ? "yes" : "no";
+        getNetworks.running = true;
     }
 
     Process {
@@ -171,26 +191,19 @@ Singleton {
 
     Process {
         id: updateConnectionType
-        property string buffer
         command: ["sh", "-c", "nmcli -t -f TYPE,STATE d status && nmcli -t -f CONNECTIVITY g"]
+        environment: ({LC_ALL:"C"})
         running: true
-        function startCheck() {
-            buffer = "";
-            updateConnectionType.running = true;
-        }
-        stdout: SplitParser {
-            onRead: data => {
-                updateConnectionType.buffer += data + "\n";
-            }
-        }
+        stdout: StdioCollector {}
         onExited: (exitCode, exitStatus) => {
-            const lines = updateConnectionType.buffer.trim().split('\n');
+            if (exitCode !== 0) return;
+            const lines = updateConnectionType.stdout.text.trim().split('\n');
             const connectivity = lines.pop() // none, limited, full
             let hasEthernet = false;
             let hasWifi = false;
             let wifiStatus = "disconnected";
             lines.forEach(line => {
-                if (line.includes("ethernet") && line.includes("connected"))
+                if (line.startsWith("ethernet:connected"))
                     hasEthernet = true;
                 else if (line.includes("wifi:")) {
                     if (line.includes("disconnected")) {
@@ -221,23 +234,11 @@ Singleton {
 
     Process {
         id: updateNetworkName
-        command: ["sh", "-c", "nmcli -t -f NAME c show --active | head -1"]
+        command: ["nmcli", "-t", "-f", "NAME", "c", "show", "--active"]
         running: true
-        stdout: SplitParser {
-            onRead: data => {
-                root.networkName = data;
-            }
-        }
-    }
-
-    Process {
-        id: updateNetworkStrength
-        running: true
-        command: ["sh", "-c", "nmcli -f IN-USE,SIGNAL,SSID device wifi | awk '/^\\*/{if (NR!=1) {print $2}}'"]
-        stdout: SplitParser {
-            onRead: data => {
-                root.networkStrength = parseInt(data);
-            }
+        stdout: StdioCollector {}
+        onExited: code => {
+            if (code === 0) root.networkName = updateNetworkName.stdout.text.split("\n")[0];
         }
     }
 
@@ -258,70 +259,84 @@ Singleton {
 
     Process {
         id: getNetworks
+        property string mode: "auto"
+        property bool pending: false
+        property bool forcePending: false
+        command: ["nmcli", "-g", "ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY",
+                  "device", "wifi", "list", "--rescan", mode]
         running: true
-        command: ["nmcli", "-g", "ACTIVE,SIGNAL,FREQ,SSID,BSSID,SECURITY", "d", "w"]
+        onExited: code => {
+            if (code === 0) root.applyNetworks(getNetworks.stdout.text);
+            if (!forcePending) root.wifiScanning = false;
+            if (pending) {
+                const force = forcePending;
+                pending = false;
+                forcePending = false;
+                Qt.callLater(() => root.requestNetworks(force));
+            }
+        }
         environment: ({
             LANG: "C",
             LC_ALL: "C"
         })
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const PLACEHOLDER = "STRINGWHICHHOPEFULLYWONTBEUSED";
-                const rep = new RegExp("\\\\:", "g");
-                const rep2 = new RegExp(PLACEHOLDER, "g");
+        stdout: StdioCollector {}
+    }
 
-                const allNetworks = text.trim().split("\n").map(n => {
-                    const net = n.replace(rep, PLACEHOLDER).split(":");
-                    return {
-                        active: net[0] === "yes",
-                        strength: parseInt(net[1]),
-                        frequency: parseInt(net[2]),
-                        ssid: net[3],
-                        bssid: net[4]?.replace(rep2, ":") ?? "",
-                        security: net[5] || ""
-                    };
-                }).filter(n => n.ssid && n.ssid.length > 0);
+    function applyNetworks(text) {
+        const PLACEHOLDER = "STRINGWHICHHOPEFULLYWONTBEUSED";
+        const rep = new RegExp("\\\\:", "g");
+        const rep2 = new RegExp(PLACEHOLDER, "g");
 
-                // Group networks by SSID and prioritize connected ones
-                const networkMap = new Map();
-                for (const network of allNetworks) {
-                    const existing = networkMap.get(network.ssid);
-                    if (!existing) {
+        const allNetworks = text.trim().split("\n").map(n => {
+            const net = n.replace(rep, PLACEHOLDER).split(":");
+            return {
+                active: net[0] === "yes",
+                strength: parseInt(net[1]),
+                frequency: parseInt(net[2]),
+                ssid: net[3]?.replace(rep2, ":") ?? "",
+                bssid: net[4]?.replace(rep2, ":") ?? "",
+                security: net[5] || ""
+            };
+        }).filter(n => n.ssid && n.ssid.length > 0);
+
+        // Group networks by SSID and prioritize connected ones
+        const networkMap = new Map();
+        for (const network of allNetworks) {
+            const existing = networkMap.get(network.ssid);
+            if (!existing) {
+                networkMap.set(network.ssid, network);
+            } else {
+                // Prioritize active/connected networks
+                if (network.active && !existing.active) {
+                    networkMap.set(network.ssid, network);
+                } else if (!network.active && !existing.active) {
+                    // If both are inactive, keep the one with better signal
+                    if (network.strength > existing.strength) {
                         networkMap.set(network.ssid, network);
-                    } else {
-                        // Prioritize active/connected networks
-                        if (network.active && !existing.active) {
-                            networkMap.set(network.ssid, network);
-                        } else if (!network.active && !existing.active) {
-                            // If both are inactive, keep the one with better signal
-                            if (network.strength > existing.strength) {
-                                networkMap.set(network.ssid, network);
-                            }
-                        }
-                        // If existing is active and new is not, keep existing
                     }
                 }
-
-                const wifiNetworks = Array.from(networkMap.values());
-
-                const rNetworks = root.wifiNetworks;
-
-                const destroyed = rNetworks.filter(rn => !wifiNetworks.find(n => n.frequency === rn.frequency && n.ssid === rn.ssid && n.bssid === rn.bssid));
-                for (const network of destroyed)
-                    rNetworks.splice(rNetworks.indexOf(network), 1).forEach(n => n.destroy());
-
-                for (const network of wifiNetworks) {
-                    const match = rNetworks.find(n => n.frequency === network.frequency && n.ssid === network.ssid && n.bssid === network.bssid);
-                    if (match) {
-                        match.lastIpcObject = network;
-                    } else {
-                        rNetworks.push(apComp.createObject(root, {
-                            lastIpcObject: network
-                        }));
-                    }
-                }
+                // If existing is active and new is not, keep existing
             }
         }
+
+        // SSIDs are unique after grouping. Keep the existing object for a
+        // matching radio so open dialogs retain their selection and input.
+        const existingRows = root.wifiNetworks;
+        for (let i = existingRows.length - 1; i >= 0; --i) {
+            const row = existingRows[i];
+            const next = networkMap.get(row.ssid);
+            if (!next || row.frequency !== next.frequency || row.bssid !== next.bssid) {
+                existingRows.splice(i, 1);
+                row.destroy();
+                continue;
+            }
+            if (row.active !== next.active || row.strength !== next.strength || row.security !== next.security)
+                row.lastIpcObject = next;
+            networkMap.delete(row.ssid);
+        }
+        for (const network of networkMap.values())
+            existingRows.push(apComp.createObject(root, {lastIpcObject:network}));
+        root.networkStrength = allNetworks.find(n => n.active)?.strength ?? 0;
     }
 
     Component {

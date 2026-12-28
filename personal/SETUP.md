@@ -161,6 +161,8 @@ rebuilt binary in the desktop shell.
 ```sh
 python3 -m unittest discover -s personal -p 'test_*.py'
 python3 personal/verify-releases.py
+# In a graphical session with QuickShell, using simulated network events
+python3 personal/check-network.py
 ./setup personal-install doctor
 ```
 
