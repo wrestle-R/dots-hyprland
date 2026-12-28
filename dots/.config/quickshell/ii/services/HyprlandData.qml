@@ -42,7 +42,7 @@ Singleton {
     Timer {
         id: titleRefresh
         interval: 120
-        onTriggered: root.updateAll()
+        onTriggered: root.requestRefresh(true)
     }
 
     // Convenient stuff
@@ -68,12 +68,17 @@ Singleton {
     }
 
     function updateAll() {
+        requestRefresh(false);
+    }
+
+    function requestRefresh(titlesOnly) {
         titleRefresh.stop();
         if (reading || batch.running) {
             pending = true;
             return;
         }
         pending = false;
+        titleBatch = titlesOnly && snapshots.length === 5 && !!control.path && !retryDelay.running;
         if (!control.path || retryDelay.running) {
             batch.running = true;
             return;
@@ -95,13 +100,17 @@ Singleton {
         target: Hyprland
 
         function onRawEvent(event) {
-            if (["openlayer", "closelayer", "screencast", "screencastv2", "activelayout", "submap"].includes(event.name)) return;
-            if (event.name === "windowtitle" || event.name === "windowtitlev2") {
-                if (!titleRefresh.running && !refreshFrame.running) titleRefresh.start();
-                return;
-            }
-            if (!refreshFrame.running) refreshFrame.start()
+            root.handleEvent(event.name);
         }
+    }
+
+    function handleEvent(name) {
+        if (["openlayer", "closelayer", "screencast", "screencastv2", "activelayout", "submap"].includes(name)) return;
+        if (name === "windowtitle" || name === "windowtitlev2") {
+            if (!titleRefresh.running && !refreshFrame.running) titleRefresh.start();
+            return;
+        }
+        if (!refreshFrame.running) refreshFrame.start();
     }
 
     // One IPC batch per frame. Parse only changed parts and retain the last
@@ -111,8 +120,14 @@ Singleton {
 
     // Parse changed documents before publishing any of them. A socket read
     // may end in the middle of a document, even immediately after a brace.
-    function acceptBatch(text) {
-        const parts = text.trim().split(/\n{3,}/);
+    function acceptBatch(text, titlesOnly = false) {
+        let parts = text.trim().split(/\n{3,}/);
+        // Both workspace reports include lastwindowtitle. Only monitor and
+        // layer data can be reused when the window title changes.
+        if (titlesOnly) {
+            if (parts.length !== 3 || snapshots.length !== 5) return false;
+            parts = [parts[0], snapshots[1], snapshots[2], parts[1], parts[2]];
+        }
         if (parts.length !== 5) return false;
         let clients, displays, surfaces, spaces, active;
         const withIds = rows => Array.isArray(rows) && rows.every(row => Number.isInteger(row?.id));
@@ -184,10 +199,12 @@ Singleton {
     }
 
     readonly property string query: "j/clients ; j/monitors ; j/layers ; j/workspaces ; j/activeworkspace"
+    readonly property string titleQuery: "j/clients ; j/workspaces ; j/activeworkspace"
+    property bool titleBatch: false
     property bool reading: false
 
     function finish(success) {
-        if (success) reconcile.restart();
+        if (success && !titleBatch) reconcile.restart();
         if (pending) Qt.callLater(root.updateAll);
     }
 
@@ -195,6 +212,7 @@ Singleton {
         if (!reading) return;
         reading = false;
         deadline.stop();
+        titleBatch = false;
         retryDelay.restart();
         control.connected = false;
         batch.running = true;
@@ -214,7 +232,7 @@ Singleton {
         }
         onConnectionStateChanged: {
             if (!connected || !root.reading) return;
-            write("[[BATCH]]" + root.query);
+            write("[[BATCH]]" + (root.titleBatch ? root.titleQuery : root.query));
             flush();
         }
         // Closing a QLocalSocket inside its error callback can reenter Qt teardown.
@@ -222,7 +240,7 @@ Singleton {
         parser: StdioCollector {
             waitForEnd: false
             onDataChanged: {
-                if (!root.reading || !/}\s*$/.test(text) || !root.acceptBatch(text)) return;
+                if (!root.reading || !/}\s*$/.test(text) || !root.acceptBatch(text, root.titleBatch)) return;
                 root.reading = false;
                 deadline.stop();
                 control.connected = false;

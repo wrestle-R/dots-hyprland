@@ -13,11 +13,14 @@ HERE = Path(__file__).resolve().parent
 QUERY = "j/clients ; j/monitors ; j/layers ; j/workspaces ; j/activeworkspace"
 
 
-def reply(title):
+def reply(title, titles_only=False):
     clients = [{"address": str(i), "workspace": {"id": ws}, "monitor": monitor,
                 "title": title, "size": [10, 20]}
                for i, (ws, monitor) in enumerate([(3, 4), (-1, 4), (12, 4), (9, 2)])]
-    sections = [clients, [{"id": 4}], {}, [{"id": 3}], {"id": 3}]
+    workspace = {"id": 3, "lastwindowtitle": title}
+    sections = [clients, [workspace], workspace]
+    if not titles_only:
+        sections[1:1] = [[{"id": 4, "stamp": title}], {"stamp": title}]
     return "\n\n\n".join(json.dumps(x, ensure_ascii=False) for x in sections).encode()
 
 
@@ -32,7 +35,7 @@ def exercise(mode):
         (services / source.name).write_text(source.read_text().replace("/.socket.sock", "/fixture.sock"))
         shutil.copy(HERE / "fixtures/workspaces.qml", services.parent / "shell.qml")
         cli = root / "hyprctl"
-        cli.write_text('#!/bin/sh\necho cli >> "$FIXTURE/calls"\ncat "$FIXTURE/response"\n')
+        cli.write_text('#!/bin/sh\necho "$@" >> "$FIXTURE/calls"\ncat "$FIXTURE/response"\n')
         cli.chmod(0o755)
         (root / "response").write_bytes(reply("fallback"))
         address = root / "hypr/test/fixture.sock"
@@ -50,16 +53,20 @@ def exercise(mode):
             with subprocess.Popen(["qs", "-p", str(services.parent)], env=env,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
                 try:
-                    for title in {"split": ("one", "two"), "missing": ()}.get(mode, ("never",)):
+                    sequences = {"split": ("one", "two"), "missing": (),
+                                 "titles": ("one", "two", "three"), "title-error": ("one", "two")}
+                    for title in sequences.get(mode, ("never",)):
                         connection, _ = server.accept()
                         with connection:
                             connection.settimeout(2)
                             received = connection.recv(4096)
-                            assert received == ("[[BATCH]]" + QUERY).encode(), received
-                            data = reply(title + " ■")
+                            short = mode.startswith("title") and title == "two"
+                            query = "j/clients ; j/workspaces ; j/activeworkspace" if short else QUERY
+                            assert received == ("[[BATCH]]" + query).encode(), received
+                            data = reply(title + " ■", short)
                             if mode == "timeout":
                                 time.sleep(1.15)
-                            elif mode == "broken":
+                            elif mode == "broken" or (short and mode == "title-error"):
                                 connection.sendall(data[:-4])
                             else:
                                 boundary = data.index("■".encode()) + 1
@@ -71,10 +78,14 @@ def exercise(mode):
                     if process.poll() is None:
                         process.kill()
         assert "WORKSPACES_OK" in logs and "Error:" not in logs, logs[-1200:]
-        assert (root / "calls").exists() == (mode != "split")
+        calls = root / "calls"
+        if mode in ("split", "titles"):
+            assert not calls.exists()
+        else:
+            assert calls.read_text().splitlines() == ["--batch " + QUERY]
         print("PASS", mode)
 
 
 if __name__ == "__main__":
-    for case in ("split", "broken", "timeout", "missing"):
+    for case in ("split", "broken", "timeout", "missing", "titles", "title-error"):
         exercise(case)

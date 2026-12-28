@@ -5,10 +5,15 @@ import qs.services
 ShellRoot {
     id: root
     property int changes: 0
-    property bool split: Quickshell.env("MODE") === "split"
+    readonly property string mode: Quickshell.env("MODE")
+    readonly property var expected: ({
+        split: ["one ■", "two ■"],
+        titles: ["one ■", "two ■", "three ■"],
+        "title-error": ["one ■", "fallback"]
+    })[mode] ?? ["fallback"]
 
     Component.onCompleted: {
-        if (split) {
+        if (mode === "split") {
             HyprlandData.updateAll();
             HyprlandData.updateAll();
         }
@@ -16,21 +21,40 @@ ShellRoot {
 
     Connections {
         target: HyprlandData
-        function onWindowListChanged() {
-            ++root.changes;
-            const title = HyprlandData.windowList[0].title;
-            if (!root.split && title !== "fallback") throw Error("Published a partial reply");
-            if (root.split && title !== (root.changes === 1 ? "one ■" : "two ■"))
-                throw Error("Lost a split reply");
-            settle.restart();
+        function onReadingChanged() {
+            // A structural update arriving mid-title must still run a full batch.
+            if (root.mode === "titles" && HyprlandData.reading && HyprlandData.titleBatch)
+                HyprlandData.handleEvent("movewindow");
         }
+        function onWindowListChanged() {
+            const title = HyprlandData.windowList[0].title;
+            if (title !== root.expected[root.changes++]) throw Error("Unexpected or partial reply");
+            Qt.callLater(root.checkSnapshot);
+        }
+    }
+
+    function checkSnapshot() {
+        const title = expected[changes - 1];
+        const stamp = mode === "titles" && changes === 2 ? "one ■" : title;
+        if (HyprlandData.monitors[0].stamp !== stamp || HyprlandData.layers.stamp !== stamp ||
+                HyprlandData.workspaceById[3].lastwindowtitle !== title ||
+                HyprlandData.activeWorkspace.lastwindowtitle !== title ||
+                HyprlandData.windowByAddress["0"].title !== title)
+            throw Error("Inconsistent snapshot");
+        if (mode.startsWith("title") && changes === 1) {
+            for (let i = 0; i < 20; ++i) {
+                HyprlandData.handleEvent("windowtitle");
+                HyprlandData.handleEvent("windowtitlev2");
+            }
+        }
+        if (changes === expected.length) settle.restart();
     }
 
     Timer {
         id: settle
         interval: 300
         onTriggered: {
-            if (root.changes !== (root.split ? 2 : 1)) throw Error("Unexpected refresh count");
+            if (root.changes !== root.expected.length) throw Error("Unexpected refresh count");
             const last = HyprlandData.lastWorkspaceByMonitor;
             if (last[4] !== 12 || last[2] !== 9) throw Error("Wrong monitor limit");
             const before = HyprlandData.windowList;
