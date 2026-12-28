@@ -13,6 +13,8 @@ Item {
     visible: width > 0 && height > 0
     implicitWidth: resourceRowLayout.x < 0 ? 0 : resourceRowLayout.implicitWidth
     implicitHeight: Appearance.sizes.barHeight
+    // The 20px gauge follows the label. Thresholds still use the raw sample.
+    readonly property int displayedPercent: Math.round(percentage * 100)
     property bool warning: percentage * 100 >= warningThreshold
 
     RowLayout {
@@ -27,7 +29,7 @@ Item {
             id: resourceCircProg
             Layout.alignment: Qt.AlignVCenter
             lineWidth: Appearance.rounding.unsharpen
-            value: percentage
+            value: root.displayedPercent / 100
             implicitSize: 20
             colPrimary: root.warning ? Appearance.colors.colError : Appearance.colors.colOnSecondaryContainer
             accountForLightBleeding: !root.warning
@@ -65,7 +67,7 @@ Item {
                 anchors.centerIn: parent
                 color: Appearance.colors.colOnLayer1
                 font.pixelSize: Appearance.font.pixelSize.small
-                text: `${Math.round(percentage * 100).toString()}`
+                text: root.displayedPercent.toString()
             }
         }
 

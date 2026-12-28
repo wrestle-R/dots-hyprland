@@ -13,9 +13,17 @@ Singleton {
     property var clock: SystemClock {
         id: clock
         precision: {
-            if (Config.options.time.secondPrecision || GlobalStates.screenLocked)
-                return SystemClock.Seconds;
-            return SystemClock.Minutes;
+            const time = Config.options.time;
+            const locked = GlobalStates.screenLocked;
+            if (!time.secondPrecision && !locked) return SystemClock.Minutes;
+
+            // The analog face uses seconds directly. Digital clocks only need
+            // them when a format contains seconds or milliseconds.
+            const widget = Config.options.background.widgets.clock;
+            const face = locked ? widget.styleLocked : widget.style;
+            const formats = [time.format, time.shortDateFormat, time.dateWithYearFormat, time.dateFormat];
+            return face === "cookie" || formats.some(format => /[sz]/.test(format))
+                ? SystemClock.Seconds : SystemClock.Minutes;
         }
     }
     property string time: Qt.locale().toString(clock.date ?? new Date(), Config.options?.time.format ?? "hh:mm")
