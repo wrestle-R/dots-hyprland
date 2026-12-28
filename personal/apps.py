@@ -1,4 +1,5 @@
 """Install reviewed release assets without copying accounts or private state."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -26,8 +27,10 @@ def download(asset, cache):
         raise ValueError("Untrusted release URL")
     cache.mkdir(parents=True, exist_ok=True)
     target = cache / expected
-    if target.exists() and digest(target.read_bytes()) == expected:
-        return target
+    if target.is_file():
+        with target.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() == expected:
+                return target
     fd, name = tempfile.mkstemp(prefix=".download-", dir=cache)
     os.close(fd)
     try:
@@ -59,15 +62,27 @@ def unpack(archive, destination):
         tar.extractall(destination, members=members, filter="data")
 
 
-def launcher(path):
-    return ("#!/bin/sh\nexport APPIMAGE_EXTRACT_AND_RUN=1\nexec " +
-            shlex.quote(str(path)) + ' "$@"\n').encode()
+def launcher(path, *, appimage=False):
+    script = "#!/bin/sh\n"
+    if appimage:
+        # Allow the runtime to mount on Arch. Avoid extracting the whole image
+        # per launch, but keep extraction for hosts without usable FUSE devices.
+        script += """if [ ! -c /dev/fuse ] || [ ! -r /dev/fuse ] || [ ! -w /dev/fuse ] ||
+   ! { command -v fusermount >/dev/null || command -v fusermount3 >/dev/null; }; then
+    export APPIMAGE_EXTRACT_AND_RUN=1
+fi
+"""
+    return (script + "exec " + shlex.quote(str(path)) + ' "$@"\n').encode()
 
 
-def desktop(title, executable):
+def desktop(title, executable, *, spotify=False):
     escaped = str(executable)
     for old, new in [("\\", "\\\\"), ('"', '\\"'), ("`", "\\`"), ("$", "\\$"), ("%", "%%")]:
         escaped = escaped.replace(old, new)
+    if spotify:
+        return (f'[Desktop Entry]\nType=Application\nName={title}\nExec="{escaped}" open\n'
+                'Terminal=false\nStartupWMClass=spotify-tui\nCategories=AudioVideo;Audio;Player;\n'
+                'X-Personal-Desktop=true\n').encode()
     return (f'[Desktop Entry]\nType=Application\nName={title}\nExec="{escaped}"\n'
             'Terminal=false\nCategories=Utility;\nX-Personal-Desktop=true\n').encode()
 
@@ -75,9 +90,14 @@ def desktop(title, executable):
 def install(home, cache):
     entries = {}
     native = []
-    for app in json.loads((HERE / "apps.lock.json").read_text()):
-        print("Verifying", app["id"], app["version"], flush=True)
-        artifact = download(app, cache)
+    releases = json.loads((HERE / "apps.lock.json").read_text())
+    sources = json.loads((HERE / "sources.lock.json").read_text())
+    # Only independent downloads overlap. No deployment until all hashes pass.
+    print("Checking release and runtime downloads…", flush=True)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        artifacts = list(pool.map(lambda item: download(item, cache), releases + sources))
+    for app, artifact in zip(releases, artifacts[:len(releases)], strict=True):
+        print("Verified", app["id"], app["version"], flush=True)
         if app["kind"] in ("pingly", "spotify"):
             native.append((app, artifact))
             continue
@@ -87,13 +107,12 @@ def install(home, cache):
         executable = base / app["asset"]
         entries[str(executable)] = (artifact.read_bytes(), 0o755)
         binary = Path(".local/bin") / app["binary"]
-        entries[str(binary)] = (launcher(home / executable), 0o755)
+        entries[str(binary)] = (launcher(home / executable, appimage=True), 0o755)
         entries[str(Path(".local/share/applications") / app["desktop"])] = (desktop(app["title"], home / binary), 0o644)
         if app["id"] == "task-tick":
             entries[".local/bin/tick-and-done"] = (launcher(home / binary), 0o755)
-    for source in json.loads((HERE / "sources.lock.json").read_text()):
-        print("Verifying runtime:", source["target"], flush=True)
-        artifact = download(source, cache)
+    for source, artifact in zip(sources, artifacts[len(releases):], strict=True):
+        print("Verified runtime:", source["target"], flush=True)
         entries[source["target"]] = (artifact.read_bytes(), source["mode"])
     entries[".local/bin/workspace-restorer"] = (launcher(home / ".local/lib/workspace-restorer/workspace-restorer"), 0o755)
     changed = deploy(home, entries, "apps")
@@ -102,6 +121,9 @@ def install(home, cache):
             link = home / ".local/bin/pingora"
             version_dir = home / ".local/share/pingora/versions" / app["version"].removeprefix("v")
             if link.is_symlink() and link.resolve() == version_dir / "Pingora/pingora-desktop":
+                if not link.is_file() or not os.access(link, os.X_OK):
+                    raise ValueError(f"Broken Pingly installation at {version_dir}. "
+                                     "Review the version directory and launcher before reinstalling.")
                 print("Pingly already installed at the pinned version")
                 continue
             config = json.loads((HERE / "pingly.lock.json").read_text())
@@ -132,5 +154,5 @@ def install(home, cache):
                     subprocess.run([sys.executable, str(scripts[0]), "install", "--from", str(directory),
                                     "--prefix", str(home / ".local")], check=True)
                 entry = ".local/share/applications/" + app["desktop"]
-                deploy(home, {entry: (desktop(app["title"], home / ".local/bin/spotify-tui"), 0o644)}, "spotify-menu")
+                deploy(home, {entry: (desktop(app["title"], home / ".local/bin/spotify-tui", spotify=True), 0o644)}, "spotify-menu")
     return changed

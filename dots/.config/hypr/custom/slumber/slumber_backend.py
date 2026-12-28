@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
 """Bounded, local-only helpers. Never stores passwords or notification text."""
-import argparse
-import glob
 import json
+import select
 import os
-from pathlib import Path
-import signal
-import subprocess
+import sys
 import time
 
 
-def lid_closed():
-    paths = glob.glob('/proc/acpi/button/lid/*/state')
+def lid_paths():
+    directory = '/proc/acpi/button/lid'
+    paths = [os.path.join(directory, name, 'state') for name in os.listdir(directory)]
     if not paths:
         raise RuntimeError('No readable laptop lid sensor')
-    return any('closed' in Path(p).read_text().lower() for p in paths)
+    return paths
+
+
+def lid_closed(paths=None):
+    for path in paths or lid_paths():
+        with open(path) as sensor:
+            if 'closed' in sensor.read().lower():
+                return True
+    return False
 
 
 def watch_lid():
@@ -27,20 +33,76 @@ def watch_lid():
                                'Use selected Slumber lid action', 'block')),
         GLib.VariantType.new('(h)'), Gio.DBusCallFlags.NONE, 5000, None, None)
     fd = descriptors.get(result.unpack()[0])
-    signal.signal(signal.SIGTERM, lambda *_: exit(0))
+    # Keep the exact logind inhibitor across exec, dropping the D-Bus and
+    # introspection libraries once the only call we need has completed.
+    try:
+        os.set_inheritable(fd, True)
+        os.execv(sys.executable, [sys.executable, '-IS', os.path.abspath(__file__),
+                                  '--monitor-inhibited-lid', str(fd)])
+    except OSError:
+        monitor_lid(fd)
+
+
+def lid_events():
+    """Use a dedicated ACPI lid switch as a wakeup hint, never a keyboard."""
+    import glob
+    devices = glob.glob('/sys/devices/platform/PNP0C0D:*/input/input*/event*')
+    if len(devices) != 1:
+        return None
+    device = devices[0]
+    try:
+        # EV_SYN + EV_SW only, with SW_LID as the sole supported switch.
+        for name, expected in [('ev', '21'), ('sw', '1')]:
+            with open(os.path.join(device, '..', 'capabilities', name)) as flags:
+                if flags.read().strip() != expected:
+                    return None
+        with open(os.path.join(device, 'dev')) as number:
+            major, minor = map(int, number.read().split(':'))
+        fd = os.open('/dev/input/' + os.path.basename(device),
+                     os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        if os.fstat(fd).st_rdev == os.makedev(major, minor):
+            return fd
+        os.close(fd)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def monitor_lid(inhibitor):
+    os.set_inheritable(inhibitor, False)
+    events = None
     previous = None
     try:
+        paths = lid_paths()
+        events = lid_events() if len(paths) == 1 else None
+        refresh = time.monotonic() + 30
         while True:
-            closed = lid_closed()
+            if time.monotonic() >= refresh:
+                paths = lid_paths()
+                refresh = time.monotonic() + 30
+            closed = lid_closed(paths)
             if closed != previous:
                 print(json.dumps({'ready': True, 'closed': closed}), flush=True)
                 previous = closed
-            time.sleep(0.5)
+            if events is None:
+                time.sleep(0.5)
+                continue
+            try:
+                # Always read the authoritative ACPI state after a signal.
+                # A periodic check also catches lost events after resume.
+                if select.select([events], [], [], 2)[0] and not os.read(events, 4096):
+                    raise OSError("Lid switch disconnected")
+            except OSError:
+                os.close(events)
+                events = None
     finally:
-        os.close(fd)
+        if events is not None:
+            os.close(events)
+        os.close(inhibitor)
 
 
 def run(args):
+    import subprocess
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=5).stdout
 
 
@@ -57,6 +119,13 @@ def display(action):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--monitor-inhibited-lid':
+        return monitor_lid(int(sys.argv[2]))
+    if sys.argv[1:] == ['watch-lid']:
+        return watch_lid()
+    import argparse
+    import subprocess
+    from pathlib import Path
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['watch-lid', 'enable', 'disable', 'idle-suspend', 'battery-status'])
     args = parser.parse_args()

@@ -115,6 +115,7 @@ def plan(config_root):
             raise CompatibilityError(f"Edited retired asset: {relative}. No changes made.")
         changes.append((path, old, None))
     assets = {
+        "hypr_snapshot.py": "hypr/custom/scripts/hypr_snapshot.py",
         "TickDashboard.qml": "quickshell/ii/modules/ii/sidebarLeft/TickDashboard.qml",
         "InternetSwapControl.qml": "quickshell/ii/modules/ii/sidebarLeft/InternetSwapControl.qml",
         "internet-swap-sidebar.py": "hypr/custom/scripts/internet-swap-sidebar.py",

@@ -9,7 +9,21 @@ Rectangle {
     opacity: 0
     Component.onCompleted: opacity = 1
     Behavior on opacity { NumberAnimation { duration: 300 } }
-    property var entries: Notifications.list.filter(n => Slumber.allowed(n)).slice().sort((a,b) => b.time-a.time)
+    // Keep equal timestamps in arrival order and retain only visible rows.
+    readonly property var summary: {
+        const rows = [];
+        let count = 0;
+        for (const item of Notifications.list) {
+            if (!Slumber.allowed(item)) continue;
+            ++count;
+            if (rows.length === 3 && item.time <= rows[2].time) continue;
+            let i = rows.length;
+            while (i > 0 && rows[i - 1].time < item.time) --i;
+            rows.splice(i, 0, item);
+            if (rows.length > 3) rows.pop();
+        }
+        return {count, rows};
+    }
     implicitWidth: Math.min(560, parent.width - 40)
     implicitHeight: content.implicitHeight + 28
     radius: 28
@@ -25,10 +39,10 @@ Rectangle {
             MaterialSymbol { text: "lock"; iconSize: 17; color: Appearance.colors.colOnLayer0 }
             StyledText { text: "Locked"; font.pixelSize: 12 }
             Item { Layout.fillWidth: true }
-            StyledText { text: root.entries.length ? root.entries.length + " notifications" : "No notifications"; font.pixelSize: 11; color: Appearance.colors.colSubtext }
+            StyledText { text: root.summary.count ? root.summary.count + " notifications" : "No notifications"; font.pixelSize: 11; color: Appearance.colors.colSubtext }
         }
         Repeater {
-            model: root.entries.slice(0, 3)
+            model: root.summary.rows
             delegate: ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true

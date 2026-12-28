@@ -43,19 +43,22 @@ def stage(destination):
 
 def install(home):
     with tempfile.TemporaryDirectory(prefix="personal-desktop-config-") as temp:
-        config = stage(Path(temp) / "config")
-        entries, originals = {}, {}
-        for path in sorted(config.rglob("*")):
-            if not path.is_file():
-                continue
-            relative = path.relative_to(config)
-            target = str(Path(".config") / relative)
-            entries[target] = (path.read_bytes(), path.stat().st_mode & 0o777)
-            source = ROOT / "dots/.config" / relative
-            if source.is_file():
-                originals[target] = source.read_bytes()
-        for path in (ROOT / "dots/.local/share").rglob("*"):
-            if path.is_file():
-                relative = str(Path(".local/share") / path.relative_to(ROOT / "dots/.local/share"))
-                entries[relative] = (path.read_bytes(), path.stat().st_mode & 0o777)
-        return deploy(home, entries, "config", originals)
+        return deploy_staged(home, stage(Path(temp) / "config"))
+
+
+def deploy_staged(home, config):
+    entries, originals = {}, {}
+    for path in sorted(config.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(config)
+        target = str(Path(".config") / relative)
+        entries[target] = (path.read_bytes(), path.stat().st_mode & 0o777)
+        source = ROOT / "dots/.config" / relative
+        if source.is_file():
+            originals[target] = source.read_bytes()
+    for path in (ROOT / "dots/.local/share").rglob("*"):
+        if path.is_file():
+            relative = str(Path(".local/share") / path.relative_to(ROOT / "dots/.local/share"))
+            entries[relative] = (path.read_bytes(), path.stat().st_mode & 0o777)
+    return deploy(home, entries, "config", originals)

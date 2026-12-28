@@ -141,7 +141,11 @@ def open_player():
         fcntl.flock(lock, fcntl.LOCK_EX)
         if shutil.which("hyprctl"):
             try:
-                clients = json.loads(subprocess.check_output(["hyprctl", "-j", "clients"], timeout=3))
+                try:
+                    from hypr_snapshot import read
+                    clients = read("clients")
+                except (ImportError, OSError, ValueError):
+                    clients = json.loads(subprocess.check_output(["hyprctl", "-j", "clients"], timeout=3))
                 for client in clients:
                     address = client.get("address", "")
                     if client.get("class") == "spotify-tui" and re.fullmatch(r"0x[0-9a-fA-F]+", address):
@@ -160,9 +164,13 @@ def open_player():
 
 
 def watch():
+    last = None
     try:
         while True:
-            print(json.dumps(state()), flush=True)
+            result = state()
+            if result != last:
+                print(json.dumps(result), flush=True)
+                last = result
             time.sleep(1)
     except (BrokenPipeError, KeyboardInterrupt):
         return 0

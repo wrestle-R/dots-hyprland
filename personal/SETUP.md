@@ -27,6 +27,14 @@ and cached by content hash. Pingly also verifies its published signed manifest.
 Pingly and Spotify TUI use their release installers, preserving their normal
 versioned installation and update layouts.
 
+The app phase checks up to four downloads at once. On Arch the AppImages
+normally mount through FUSE. If the device or mount helper is missing, the
+launcher requests temporary extraction. For a restricted session where the
+device is visible but mounting is denied, try
+`APPIMAGE_EXTRACT_AND_RUN=1 ~/.local/bin/hyprtrack-desktop.AppImage`.
+HyprTrack Desktop and the four collector files here come from v2.3.0.
+Existing history and retention preferences stay in the user's data directory.
+
 | App | Recreated pieces |
 | --- | --- |
 | Task-tick | AppImage, app menu entry, `task-tick`, `tick-and-done`, background IPC service and Spotify helper |
@@ -74,8 +82,9 @@ Super+A opens the attached sidebar, Super+Space opens T3 Code, Super+B opens Chr
 Super+R opens OBS, and Super+S retains Spotify TUI. This replaces obsolete commands
 for absent Brave, Multi Codex and Cap installations.
 
-User services are enabled for the graphical session. Hyprland imports its display
-environment before starting the collector and app services. Installation never
+User services are enabled for the graphical session. The session helper imports
+the display environment and starts the collector, Task-tick, Spotify bridge
+and Pingly. The sidebar startup hook starts Internet Swap separately. Installation never
 starts a second desktop shell or forces apps into the running session. Printing
 and audio services are enabled. SDDM is enabled if another display manager is not
 already selected; an existing display manager is retained.

@@ -16,7 +16,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Prepare disposable Arch environment
-        run: pacman -Syu --noconfirm --needed git python curl libxkbcommon lua cliphist
+        run: pacman -Syu --noconfirm --needed git python curl libxkbcommon lua cliphist nodejs
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -43,3 +43,6 @@ jobs:
           python3 -m unittest discover -s dots/.config/hypr/custom/sidebar -p 'test_*.py'
           python3 -m unittest discover -s dots/.config/hypr/custom/settings -p 'test_settings.py'
           python3 -m unittest discover -s dots/.config/hypr/custom/ocr -p 'test_*.py'
+          cd dots/.config/hypr/custom/slumber
+          python3 -m unittest test_lock_session test_lid_watcher test_guardrails test_battery_status test_charge_modes
+          node test_notification_policy.cjs

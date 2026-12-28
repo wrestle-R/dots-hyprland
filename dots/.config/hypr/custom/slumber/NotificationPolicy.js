@@ -5,21 +5,29 @@ function normalized(name) {
     return String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-function groupFor(name) {
-    const value = normalized(name);
-    const groups = {
-        "t3code": ["t3 code", "t3 code (beta)", "t3code", "com.t3tools.t3code"],
-        "codex": ["codex", "multi codex", "multi-codex-desktop"],
-        "vscode": ["visual studio code", "vs code", "code", "com.microsoft.vscode"]
-    };
-    for (const group of Object.keys(groups)) {
-        if (groups[group].indexOf(value) >= 0) return group;
+function aliasGroup(value) {
+    switch (value) {
+    case "t3 code": case "t3 code (beta)": case "t3code": case "com.t3tools.t3code":
+        return "t3code";
+    case "codex": case "multi codex": case "multi-codex-desktop":
+        return "codex";
+    case "visual studio code": case "vs code": case "code": case "com.microsoft.vscode":
+        return "vscode";
+    default:
+        return "";
     }
-    return "";
+}
+
+function groupFor(name) {
+    return aliasGroup(normalized(name));
 }
 
 function allows(name, enabled, hidden) {
-    const group = groupFor(name);
-    return group !== "" && enabled.indexOf(group) >= 0
-        && !hidden.some(value => normalized(value) === normalized(name));
+    const value = normalized(name);
+    const group = aliasGroup(value);
+    if (!group || enabled.indexOf(group) < 0) return false;
+    for (const hiddenName of hidden) {
+        if (normalized(hiddenName) === value) return false;
+    }
+    return true;
 }

@@ -136,7 +136,24 @@ class ProtocolTests(unittest.TestCase):
             sleep.assert_called_once()
             self.assertGreater(sleep.call_args.args[0], 1)
 
+    def test_launcher_reads_socket_before_focusing(self):
+        helper = SimpleNamespace(read=lambda _: [{"class": "spotify-tui", "address": "0x123"}])
+        with (patch.dict("sys.modules", hypr_snapshot=helper),
+              patch.object(player, "runtime_dir", return_value=Path(self.temp.name)),
+              patch.object(player, "executable", return_value="/installed/spotify-tui"),
+              patch("shutil.which", return_value="/usr/bin/hyprctl"),
+              patch("subprocess.check_output", return_value="ok") as focus,
+              patch("subprocess.Popen") as launch):
+            player.open_player()
+            focus.assert_called_once()
+            self.assertEqual(focus.call_args.args[0][1], "dispatch")
+            launch.assert_not_called()
+
     def test_launcher_focuses_existing_window_without_spawning(self):
+        with patch.dict("sys.modules", hypr_snapshot=None):
+            self.check_cli_fallback()
+
+    def check_cli_fallback(self):
         with patch.object(player, "runtime_dir", return_value=Path(self.temp.name)), \
              patch.object(player, "executable", return_value="/installed/spotify-tui"), \
              patch("shutil.which", return_value="/usr/bin/hyprctl"), \

@@ -1,24 +1,24 @@
 [
   {
-    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/b7060b14fabd2c02d236cd209ef0d9c5644ab15d/collector/hyprtrack-monitor.py",
-    "sha256": "2812df7ec468e802eaea88cd7245571c96e79daa5edd10561f0801dc1280bbb8",
+    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/7efd9d799f7bc2301e9e8f8eccd940c2df456faa/collector/hyprtrack-monitor.py",
+    "sha256": "4ee9e4a71d6f12e7714a3198f3586249a81bc0fc43183e56dc87d6a33b010692",
     "target": ".local/bin/hyprtrack/collector/hyprtrack-monitor.py",
     "mode": 493
   },
   {
-    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/b7060b14fabd2c02d236cd209ef0d9c5644ab15d/collector/hyprtrack_network.py",
-    "sha256": "589e12d76d7d99834806633696b7282907b65299a4f75aab696caccf6d3d243a",
+    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/7efd9d799f7bc2301e9e8f8eccd940c2df456faa/collector/hyprtrack_network.py",
+    "sha256": "d3671e30482e4e79b51bcc0808257bd48f2213c6e037275a278cb44a3d9ecef1",
     "target": ".local/bin/hyprtrack/collector/hyprtrack_network.py",
     "mode": 420
   },
   {
-    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/b7060b14fabd2c02d236cd209ef0d9c5644ab15d/collector/network-schema.sql",
-    "sha256": "51441f469d9db42ac934db2cff0865992a35bf3ba39c28b26dac59d1c70f2779",
+    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/7efd9d799f7bc2301e9e8f8eccd940c2df456faa/collector/network-schema.sql",
+    "sha256": "3d92a6a9eddf32865cc167b743569a9608bc647adef8fffd2f345d824e788176",
     "target": ".local/bin/hyprtrack/collector/network-schema.sql",
     "mode": 420
   },
   {
-    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/b7060b14fabd2c02d236cd209ef0d9c5644ab15d/collector/setup-network.sh",
+    "url": "https://raw.githubusercontent.com/wrestle-R/HyprTrack/7efd9d799f7bc2301e9e8f8eccd940c2df456faa/collector/setup-network.sh",
     "sha256": "d46788d5426140fdc43c4519cfa3cbafd95c506997593c1f06a3fd15ee2f0c50",
     "target": ".local/bin/hyprtrack/collector/setup-network.sh",
     "mode": 493
@@ -42,19 +42,19 @@
     "mode": 420
   },
   {
-    "url": "https://raw.githubusercontent.com/wrestle-R/workspace-restorer/7c39222fba575673a3f120913a0f8d2cf0c53c26/workspace-restorer",
+    "url": "https://raw.githubusercontent.com/wrestle-R/workspace-restorer/10fdc23c11051e9416caaff0983135139e1b7565/workspace-restorer",
     "sha256": "89eaca72add539727426d5872b3c65d1fe250a83156639cadd797181c866523e",
     "target": ".local/lib/workspace-restorer/workspace-restorer",
     "mode": 493
   },
   {
-    "url": "https://raw.githubusercontent.com/wrestle-R/workspace-restorer/7c39222fba575673a3f120913a0f8d2cf0c53c26/workspace_restorer.py",
-    "sha256": "951087015d2a69bdbe8594d33bc4b381a86ebeece1addca038d449eebff7d99f",
+    "url": "https://raw.githubusercontent.com/wrestle-R/workspace-restorer/10fdc23c11051e9416caaff0983135139e1b7565/workspace_restorer.py",
+    "sha256": "ce09868c053f39c9d0da46213b9fbc19ea9b1fcedf0d3014fbc56210a6b5a90a",
     "target": ".local/lib/workspace-restorer/workspace_restorer.py",
     "mode": 420
   },
   {
-    "url": "https://raw.githubusercontent.com/wrestle-R/workspace-restorer/7c39222fba575673a3f120913a0f8d2cf0c53c26/LICENSE",
+    "url": "https://raw.githubusercontent.com/wrestle-R/workspace-restorer/10fdc23c11051e9416caaff0983135139e1b7565/LICENSE",
     "sha256": "d6193c15b72f0722bfcc42430fbaf6161900091b637ab48d9279b8f42b0323b6",
     "target": ".local/lib/workspace-restorer/LICENSE",
     "mode": 420

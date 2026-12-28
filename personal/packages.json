@@ -10,6 +10,7 @@
     "cups",
     "cups-pk-helper",
     "curl",
+    "desktop-file-utils",
     "flatpak",
     "fuse2",
     "ghostscript",

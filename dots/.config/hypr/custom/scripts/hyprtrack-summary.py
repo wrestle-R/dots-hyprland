@@ -167,6 +167,7 @@ def network_rates(previous, current, elapsed):
 
 
 def watch_speed():
+    last = None
     previous = None
     previous_time = None
     while True:
@@ -181,7 +182,9 @@ def watch_speed():
             previous = previous_time = None
             result = {"ready": False}
         try:
-            print(json.dumps(result, separators=(",", ":")), flush=True)
+            if result != last:
+                print(json.dumps(result, separators=(",", ":")), flush=True)
+                last = result
         except BrokenPipeError:
             return 0
         time.sleep(1)

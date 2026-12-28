@@ -33,13 +33,16 @@ def main():
         raise ValueError("Install Internet Swap to open the window")
     if action not in ("watch", "status", "enable", "disable"):
         raise ValueError("Unknown action")
+    last = None
     while True:
         try:
             result = request("status" if action == "watch" else action)
             result["ok"] = True
         except (OSError, ValueError) as error:
             result = {"ok": False, "message": str(error) if action != "watch" else "Internet Swap is unavailable"}
-        print(json.dumps(result), flush=True)
+        if result != last:
+            print(json.dumps(result), flush=True)
+            last = result
         if action != "watch":
             if not result["ok"]:
                 sys.exit(1)

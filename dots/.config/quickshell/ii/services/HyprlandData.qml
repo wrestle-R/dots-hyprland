@@ -15,6 +15,7 @@ Singleton {
     property var windowList: []
     property var addresses: []
     property var windowByAddress: ({})
+    property var largestByWorkspace: ({})
     property var workspaces: []
     property var workspaceIds: []
     property var workspaceById: ({})
@@ -24,7 +25,8 @@ Singleton {
 
     // Older IPC versions occasionally miss a workspace event. Reconcile when quiet.
     Timer {
-        interval: 10000
+        id: reconcile
+        interval: 15000
         running: true
         repeat: true
         onTriggered: root.updateAll()
@@ -33,6 +35,12 @@ Singleton {
     Timer {
         id: refreshFrame
         interval: 16
+        onTriggered: root.updateAll()
+    }
+
+    Timer {
+        id: titleRefresh
+        interval: 120
         onTriggered: root.updateAll()
     }
 
@@ -58,39 +66,14 @@ Singleton {
         return root.windowByAddress[address];
     }
 
-    // Internals
-
-    function updateWindowList() {
-        refresh(getClients);
-    }
-
-    function updateLayers() {
-        refresh(getLayers);
-    }
-
-    function updateMonitors() {
-        refresh(getMonitors);
-    }
-
-    function updateWorkspaces() {
-        refresh(getWorkspaces);
-        refresh(getActiveWorkspace);
-    }
-
     function updateAll() {
-        updateWindowList();
-        updateMonitors();
-        updateLayers();
-        updateWorkspaces();
+        titleRefresh.stop();
+        if (batch.running) pending = true;
+        else batch.running = true;
     }
 
     function biggestWindowForWorkspace(workspaceId) {
-        const windowsInThisWorkspace = HyprlandData.windowList.filter(w => w.workspace.id == workspaceId);
-        return windowsInThisWorkspace.reduce((maxWin, win) => {
-            const maxArea = (maxWin?.size?.[0] ?? 0) * (maxWin?.size?.[1] ?? 0);
-            const winArea = (win?.size?.[0] ?? 0) * (win?.size?.[1] ?? 0);
-            return winArea > maxArea ? win : maxWin;
-        }, null);
+        return root.largestByWorkspace[workspaceId] ?? null;
     }
 
     Component.onCompleted: {
@@ -101,29 +84,22 @@ Singleton {
         target: Hyprland
 
         function onRawEvent(event) {
-            // console.log("Hyprland raw event:", event.name);
-            if (["openlayer", "closelayer", "screencast"].includes(event.name)) return;
+            if (["openlayer", "closelayer", "screencast", "screencastv2", "activelayout", "submap"].includes(event.name)) return;
+            if (event.name === "windowtitle" || event.name === "windowtitlev2") {
+                if (!titleRefresh.running && !refreshFrame.running) titleRefresh.start();
+                return;
+            }
             if (!refreshFrame.running) refreshFrame.start()
         }
     }
 
-    // Coalesce events while a request is in flight. Never cache a failed reply.
-    property var pending: ({})
+    // One IPC batch per frame. Parse only changed parts and retain the last
+    // valid snapshot if a command fails or the batch is incomplete.
+    property bool pending: false
     property var snapshots: ({})
 
-    function refresh(proc) {
-        if (proc.running) pending[proc.command[1]] = true;
-        else proc.running = true;
-    }
-
-    function readReply(proc, code, valid) {
-        const key = proc.command[1];
-        if (pending[key]) {
-            pending[key] = false;
-            Qt.callLater(() => root.refresh(proc));
-        }
-        const text = proc.stdout.text;
-        if (code !== 0 || !text || text === snapshots[key]) return null;
+    function readReply(key, text, valid) {
+        if (!text || text === snapshots[key]) return null;
         let data;
         try { data = JSON.parse(text); } catch (error) { return null; }
         if (!valid(data)) return null;
@@ -131,73 +107,67 @@ Singleton {
         return data;
     }
 
-    Process {
-        id: getClients
-        command: ["hyprctl", "clients", "-j"]
-        stdout: StdioCollector {}
-        onExited: code => {
-            const rows = root.readReply(getClients, code,
-                rows => Array.isArray(rows) && rows.every(win => typeof win?.address === "string"));
-            if (!rows) return;
+    function acceptBatch(text) {
+        // hyprctl separates the pretty-printed JSON documents with blank lines.
+        const parts = text.trim().split(/\n{3,}/);
+        if (parts.length !== 5) return;
+        const clients = readReply("clients", parts[0],
+            rows => Array.isArray(rows) && rows.every(win => typeof win?.address === "string"));
+        if (clients) {
             const byAddress = {};
-            for (const win of rows) byAddress[win.address] = win;
-            root.windowList = rows;
-            root.windowByAddress = byAddress;
-            root.addresses = rows.map(win => win.address);
+            // All ten bar cells and the active-window label share this pass.
+            // Keep the first window on equal areas, as in the original reduce.
+            const largest = {};
+            const areas = {};
+            for (const win of clients) {
+                byAddress[win.address] = win;
+                const id = win.workspace?.id;
+                const area = (win.size?.[0] ?? 0) * (win.size?.[1] ?? 0);
+                if (Number.isInteger(id) && area > (areas[id] ?? 0)) {
+                    areas[id] = area;
+                    largest[id] = win;
+                }
+            }
+            largestByWorkspace = largest;
+            windowList = clients;
+            windowByAddress = byAddress;
+            if (clients.length !== addresses.length || clients.some((win, i) => win.address !== addresses[i]))
+                addresses = clients.map(win => win.address);
         }
-    }
-
-    Process {
-        id: getMonitors
-        command: ["hyprctl", "monitors", "-j"]
-        stdout: StdioCollector {}
-        onExited: code => {
-            const rows = root.readReply(getMonitors, code,
-                rows => Array.isArray(rows) && rows.every(m => Number.isInteger(m?.id)));
-            if (!rows) return;
-            root.monitors = rows;
-        }
-    }
-
-    Process {
-        id: getLayers
-        command: ["hyprctl", "layers", "-j"]
-        stdout: StdioCollector {}
-        onExited: code => {
-            const data = root.readReply(getLayers, code,
-                data => data !== null && typeof data === "object" && !Array.isArray(data));
-            if (!data) return;
-            root.layers = data;
-        }
-    }
-
-    Process {
-        id: getWorkspaces
-        command: ["hyprctl", "workspaces", "-j"]
-        stdout: StdioCollector {}
-        onExited: code => {
-            const rows = root.readReply(getWorkspaces, code,
-                rows => Array.isArray(rows) && rows.every(ws => Number.isInteger(ws?.id)));
-            if (!rows) return;
-            // Exclude special workspaces and temporary lock-screen IDs.
-            const visible = rows.filter(ws => ws.id >= 1 && ws.id <= 100);
+        const withIds = rows => Array.isArray(rows) && rows.every(row => Number.isInteger(row?.id));
+        const displays = readReply("monitors", parts[1], withIds);
+        if (displays) monitors = displays;
+        const surfaces = readReply("layers", parts[2],
+            data => data !== null && typeof data === "object" && !Array.isArray(data));
+        if (surfaces) layers = surfaces;
+        const spaces = readReply("workspaces", parts[3], withIds);
+        if (spaces) {
+            const visible = spaces.filter(ws => ws.id >= 1 && ws.id <= 100);
             const byId = {};
             for (const ws of visible) byId[ws.id] = ws;
-            root.workspaces = visible;
-            root.workspaceById = byId;
-            root.workspaceIds = visible.map(ws => ws.id);
+            workspaces = visible;
+            workspaceById = byId;
+            const ids = visible.map(ws => ws.id);
+            if (ids.length !== workspaceIds.length || ids.some((id, i) => id !== workspaceIds[i]))
+                workspaceIds = ids;
         }
+        const active = readReply("activeworkspace", parts[4], ws => Number.isInteger(ws?.id));
+        if (active) activeWorkspace = active;
     }
 
     Process {
-        id: getActiveWorkspace
-        command: ["hyprctl", "activeworkspace", "-j"]
+        id: batch
+        command: ["hyprctl", "--batch", "j/clients ; j/monitors ; j/layers ; j/workspaces ; j/activeworkspace"]
         stdout: StdioCollector {}
         onExited: code => {
-            const ws = root.readReply(getActiveWorkspace, code,
-                ws => Number.isInteger(ws?.id));
-            if (!ws) return;
-            root.activeWorkspace = ws;
+            if (root.pending) {
+                root.pending = false;
+                Qt.callLater(root.updateAll);
+            }
+            if (code === 0) {
+                root.acceptBatch(batch.stdout.text);
+                reconcile.restart();
+            }
         }
     }
 }

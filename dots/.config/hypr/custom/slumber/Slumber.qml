@@ -57,6 +57,7 @@ Singleton {
     }
     function fail(message) {
         error = message;
+        intro = false;
         active = false;
         wantsDark = false;
         blankTimer.stop();

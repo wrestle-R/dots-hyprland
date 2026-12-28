@@ -10,5 +10,6 @@
   "quickshell/ii/modules/settings/NotificationsConfig.qml": "NotificationsConfig.qml",
   "hypr/custom/slumber-shortcuts.lua": "slumber-shortcuts.lua",
   "quickshell/ii/modules/settings/FingerprintConfig.qml": "FingerprintConfig.qml",
-  "quickshell/ii/services/fingerprint_settings.py": "fingerprint_settings.py"
+  "quickshell/ii/services/fingerprint_settings.py": "fingerprint_settings.py",
+  "hypr/custom/lock-session.sh": "lock-session.sh"
 }

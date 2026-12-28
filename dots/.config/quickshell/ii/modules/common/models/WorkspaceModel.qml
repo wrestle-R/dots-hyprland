@@ -19,45 +19,21 @@ NestableObject {
     readonly property string specialWorkspaceName: specialWorkspace?.name.replace("special:", "") ?? "special"
     readonly property bool specialWorkspaceActive: specialWorkspaceName !== ""
 
-    property list<bool> occupied: []
-    property list<var> biggestWindow: occupied.map((_, index) => {
-        const wsId = getWorkspaceIdAt(index);
-        var biggestWindow = HyprlandData.biggestWindowForWorkspace(wsId);
-        return biggestWindow;
-    })
+    // A title or focus change need not rebuild workspace occupancy.
+    readonly property list<bool> occupied: {
+        // The IPC list omits temporary lock workspaces and IDs above 100.
+        const ids = (root.group + 1) * root.shownCount > 100
+            ? Hyprland.workspaces.values.map(ws => ws.id) : HyprlandData.workspaceIds;
+        const available = new Set(ids);
+        return Array.from({length: root.shownCount}, (_, i) => available.has(root.getWorkspaceIdAt(i)));
+    }
+    readonly property list<var> biggestWindow: Array.from({length: root.shownCount},
+        (_, i) => HyprlandData.biggestWindowForWorkspace(root.getWorkspaceIdAt(i)))
 
     function getWorkspaceId(group, index) {
         return group * root.shownCount + index + 1;
     }
     function getWorkspaceIdAt(index) {
         return root.getWorkspaceId(root.group, index);
-    }
-
-    // Function to update workspaceOccupied
-    function updateWorkspaceOccupied() {
-        root.occupied = Array.from({
-            length: root.shownCount
-        }, (_, i) => {
-            const thisWorkspaceId = getWorkspaceId(root.group, i);
-            return Hyprland.workspaces.values.some(ws => ws.id === thisWorkspaceId);
-        });
-    }
-
-    // Occupied workspace updates
-    Component.onCompleted: updateWorkspaceOccupied()
-    Connections {
-        target: Hyprland.workspaces
-        function onValuesChanged() {
-            root.updateWorkspaceOccupied();
-        }
-    }
-    Connections {
-        target: Hyprland
-        function onFocusedWorkspaceChanged() {
-            root.updateWorkspaceOccupied();
-        }
-    }
-    onGroupChanged: {
-        updateWorkspaceOccupied();
     }
 }

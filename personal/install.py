@@ -93,7 +93,7 @@ def doctor(home):
         print(("OK   " if passed else "FAIL ") + name)
         if not passed:
             failures.append(name)
-    for binary in ("Hyprland", "qs", "hypridle", "hyprctl", "ydotool", "wl-copy", "cliphist", "uv", "sddm"):
+    for binary in ("Hyprland", "qs", "hypridle", "hyprctl", "ydotool", "wl-copy", "cliphist", "uv", "sddm", "kitty", "google-chrome-stable"):
         check(binary, bool(shutil.which(binary)))
     if quickshell := shutil.which("qs"):
         # This Quickshell check compares the compiled and runtime Qt without starting the shell.
@@ -127,6 +127,8 @@ def doctor(home):
                                                 capture_output=True).returncode == 0)
     check("NetworkManager enabled", subprocess.run(["systemctl", "is-enabled", "NetworkManager.service"],
                                                    capture_output=True).returncode == 0)
+    check("session launcher", os.access(home / ".local/bin/personal-desktop-session", os.X_OK))
+    check("Hyprland snapshot helper", (home / ".config/hypr/custom/scripts/hypr_snapshot.py").is_file())
     check("Task-tick sidebar alias", os.access(home / ".local/bin/tick-and-done", os.X_OK))
     check("Task-tick Spotify helper", (home / ".local/lib/tick-and-done/spotify.py").is_file())
     check("HyprTrack collector", os.access(home / ".local/bin/hyprtrack/collector/hyprtrack-monitor.py", os.X_OK))
@@ -162,7 +164,7 @@ def main():
         for key in ("repo", "aur", "flatpak"):
             print(key + ":", " ".join(profile[key]))
         for app in json.loads((ROOT / "personal/apps.lock.json").read_text()):
-            print("Verified release:", app["id"], app["version"], app["asset"])
+            print("Pinned release:", app["id"], app["version"], app["asset"])
         print("Also: full Arch upgrade, upstream shell setup, all six custom layers, user services, OCR and restricted NetHogs capture.")
         print("Excluded:", "; ".join(profile["excluded"]))
         print("Run ./setup personal-install install --apply to install. Nothing changed.")
@@ -186,13 +188,12 @@ def main():
     state = home / ".local/state/personal-desktop"
     lock_path = safe_target(home, ".local/state/personal-desktop/install.lock")
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with lock_path.open("a") as lock:
+    with lock_path.open("a") as lock, tempfile.TemporaryDirectory(prefix="desktop-preflight-") as temp:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         phases = PHASES if args.phase == "install" else (args.phase,)
         if "config" in phases:
             run(["git", "submodule", "update", "--init", "--recursive"], cwd=ROOT)
-            with tempfile.TemporaryDirectory(prefix="desktop-preflight-") as temp:
-                config.stage(Path(temp) / "config")
+            staged = config.stage(Path(temp) / "config")
             print("All custom layers passed fresh-config preflight.")
         for phase in phases:
             print("\nInstalling phase:", phase, flush=True)
@@ -200,10 +201,10 @@ def main():
                 packages()
             elif phase == "apps":
                 apps.install(home, home / ".cache/personal-desktop/downloads")
-                run(["fc-cache", "-f"])
+                run(["fc-cache", str(home / ".local/share/fonts")])
                 run(["update-desktop-database", home / ".local/share/applications"])
             elif phase == "config":
-                config.install(home)
+                config.deploy_staged(home, staged)
             elif phase == "services":
                 enable_services(home)
             elif phase == "ocr":

@@ -21,7 +21,7 @@ def install(home):
     entries[".local/bin/personal-desktop-session"] = (b'''#!/bin/sh
 set -eu
 systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE
-systemctl --user start task-tick.service hyprtrack.service tick-spotify.service internet-swap.service pingora.service
+systemctl --user start task-tick.service hyprtrack.service tick-spotify.service pingora.service
 ''', 0o755)
     # Pingly's release installer owns its service. Its documented unit is accepted
     # only when it is byte-for-byte the published installer output.
@@ -58,7 +58,7 @@ hl.unbind("SUPER + ALT + A")
 hl.unbind("SUPER + Space")
 hl.bind("SUPER + Space", hl.dsp.exec_cmd("t3code"), {description = "T3 Code"})
 hl.unbind("SUPER + B")
-hl.bind("SUPER + B", hl.dsp.exec_cmd("google-chrome"), {description = "Chrome"})
+hl.bind("SUPER + B", hl.dsp.exec_cmd("google-chrome-stable"), {description = "Chrome"})
 hl.unbind("SUPER + R")
 hl.bind("SUPER + R", hl.dsp.exec_cmd("obs"), {description = "OBS Studio"})
 hl.on("hyprland.start", function ()

@@ -3,7 +3,8 @@
     "3178d3203e372b3224992a16eabd80ec1228e23e7833be34d74f847085a1eb2f",
     "16763666571b6ddb99c78e32dc858dce183b1f93611e7daee7848d9ab397ba0b",
     "4fdec1a4e8b5ff2f4efac986619c41031d8fad7386bef2c47ff455205ef6ab50",
-    "03aee2a80bd4eb84697ccc1b5483b51a9336e6183ebf361c6d128abb02893ca2"
+    "03aee2a80bd4eb84697ccc1b5483b51a9336e6183ebf361c6d128abb02893ca2",
+    "009f31aa8a99f17e4e047e31d770d1f8d13fb5f3681a2333b576986e6021b426"
   ],
   "quickshell/ii/services/ChargeLimit.qml": [
     "162b0390a628bca7c80fcf0cd73b8ef1a2bb5871bec654c3692f9d5dc8bb222e",
@@ -24,7 +25,9 @@
     "6250530e6d9f5c4f8e50f6410b05769863987685b4158cad8e75d17d6e604acd"
   ],
   "quickshell/ii/services/slumber_backend.py": [
-    "75f58ab962c219d012896575ce50e34895ed7b40ab2626408ce2f8ac19d918d7"
+    "75f58ab962c219d012896575ce50e34895ed7b40ab2626408ce2f8ac19d918d7",
+    "47b17e1cbc5ac2e429cbadbdcb5d3b283979bce64689414d0e5317faf2f6f67d",
+    "0e6b72f8eaba9642f6913df07c207d7793d4b47740ffb0a75e5b643c8bbccacb"
   ],
   "quickshell/ii/modules/ii/sidebarRight/ChargeLimitControl.qml": [
     "5e9cb83d708a966f494807590e1f45971e8735795b46c9e35d742336d1638f14",
@@ -42,5 +45,8 @@
   ],
   "quickshell/ii/modules/settings/FingerprintConfig.qml": [
     "36273bac6219fad54540fd5d0da761f7a4395bee88edc3be4ddd4bf0cc474275"
+  ],
+  "quickshell/ii/services/NotificationPolicy.js": [
+    "cc0400803e13398cc79c1480536d6797b9a8e0c1b8371da8cc271359bf7ccc8c"
   ]
 }
