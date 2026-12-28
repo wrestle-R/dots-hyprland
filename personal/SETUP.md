@@ -140,21 +140,17 @@ pristine tracked fork files, but refuses unrecognized intervening edits.
 
 ### Quickshell after a Qt update
 
-Run `qs --private-check-compat` if the desktop shell disappears after a Qt
-update. The personal setup doctor runs the same check. If Arch has not published
-a matching Quickshell rebuild, build the corresponding Arch packaging revision
-against the system's current Qt. For Quickshell 0.3.2-1, the revision is
-`341378af3c7a59abd642842b61a2831f89220ae9`.
+The package phase runs `qs --private-check-compat` after the Arch upgrade.
+A compatible installation skips compilation. If the check fails for
+0.3.2-1 or 0.3.2-1.1, setup builds 0.3.2-1.1 against the installed Qt in a
+temporary directory, asks for package installation through makepkg and
+checks the result again. Other mismatched versions stop for review.
 
-```sh
-git clone https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell.git
-cd quickshell
-git switch --detach 341378af3c7a59abd642842b61a2831f89220ae9
-sed -i 's/^pkgrel=1$/pkgrel=1.1/' PKGBUILD
-makepkg -s
-sudo pacman -U ./quickshell-0.3.2-1.1-x86_64.pkg.tar.zst
-qs --private-check-compat
-```
+The [recipe](quickshell/PKGBUILD) adapts Arch packaging commit
+`341378af3c7a59abd642842b61a2831f89220ae9`. It uses a checksum-pinned
+archive of the v0.3.2 source commit, without debug packages or link-time
+optimization. The build defaults to three parallel jobs. Set
+`CMAKE_BUILD_PARALLEL_LEVEL=1` on a low-memory machine.
 
 The local package revision keeps 0.3.2-1 from replacing it while letting
 the next official revision upgrade it normally. Log in again to use the

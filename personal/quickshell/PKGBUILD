@@ -1,0 +1,59 @@
+# Maintainer: Caleb Maclennan <caleb@alerque.com>
+
+pkgname=quickshell
+pkgver=0.3.2
+pkgrel=1.1
+options=(!debug !lto)
+pkgdesc='Flexible toolkit for making desktop shells with QtQuick'
+arch=(x86_64 aarch64)
+url="https://git.outfoxxed.me/$pkgname/$pkgname"
+license=(LGPL-3.0-only)
+depends=(cpptrace libcpptrace.so
+         glibc # libc.so libm.so
+         hicolor-icon-theme
+         jemalloc libjemalloc.so
+         libdrm # libdrm.so
+         libgcc libgcc_s.so
+         libglvnd libEGL.so libOpenGL.so
+         libpipewire libpipewire-0.3.so
+         libstdc++ libstdc++.so
+         libxcb # libxcb.so
+         mesa # libgbm.so
+         pam libpam.so
+         polkit
+         qt6-base # libQt6Core.so libQt6DBus.so libQt6Gui.so libQt6Network.so libQt6Widgets.so
+         qt6-declarative # libQt6Qml.so libQt6Quick.so
+         qt6-svg
+         qt6-wayland # libQt6WaylandClient.so
+         wayland libwayland-client.so)
+makedepends=(cli11
+             cmake
+             ninja
+             qt6-shadertools
+             spirv-tools
+             vulkan-headers
+             wayland-protocols)
+_commit=4f508be500dea6e5732cc3d50382a0048b17e7b1
+source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/quickshell-mirror/quickshell/tar.gz/$_commit")
+sha256sums=('6806c64680b8058918f3c79d9af0603e99004601bc49bd1828029335673774c6')
+
+build() {
+	cd "$pkgname-$_commit"
+	local cmake_options=(
+		-D CMAKE_BUILD_TYPE=Release
+		-D DISTRIBUTOR='Arch Linux'
+		-D DISTRIBUTOR_DEBUGINFO_AVAILABLE=No
+		-D CRASH_REPORTER=Off
+		-D CMAKE_INSTALL_PREFIX=/usr
+		-D INSTALL_QML_PREFIX=lib/qt6/qml
+	)
+	cmake -G Ninja -B build -W no-dev "${cmake_options[@]}"
+	cmake --build build
+}
+
+package() {
+	cd "$pkgname-$_commit"
+	DESTDIR="$pkgdir" cmake --install build
+	"$pkgdir/usr/bin/quickshell" --private-check-compat
+	install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE
+}

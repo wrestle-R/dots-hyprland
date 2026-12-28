@@ -32,10 +32,27 @@ def watchdog_required():
     return subprocess.run(["sh", WATCHDOG_LAUNCHER, "--needs-patch"]).returncode == 0
 
 
+def ensure_quickshell():
+    # A Qt patch upgrade can leave the stock shell using a different private ABI.
+    check = ["/usr/bin/qs", "--private-check-compat"]
+    if subprocess.run(check).returncode == 0:
+        return
+    package = subprocess.check_output(["pacman", "-Q", "quickshell"], text=True).strip()
+    if package not in ("quickshell 0.3.2-1", "quickshell 0.3.2-1.1"):
+        raise RuntimeError(f"{package} did not pass the Qt check. A matching Arch rebuild is required.")
+    print("Rebuilding Quickshell 0.3.2 for the installed Qt. This can take several minutes.")
+    with tempfile.TemporaryDirectory(prefix="desktop-quickshell-") as directory:
+        shutil.copy2(ROOT / "personal/quickshell/PKGBUILD", directory)
+        env = {**os.environ, "CMAKE_BUILD_PARALLEL_LEVEL": os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "3")}
+        run(["makepkg", "-si"], cwd=directory, env=env)
+    run(check)
+
+
 def packages():
     profile = json.loads((ROOT / "personal/packages.json").read_text())
     # Always do a full Arch upgrade, never pacman -Sy followed by a partial upgrade.
     run(["sudo", "pacman", "-Syu", "--needed", *profile["repo"]])
+    ensure_quickshell()
     if not shutil.which("yay"):
         with tempfile.TemporaryDirectory(prefix="desktop-yay-") as temp:
             checkout = Path(temp) / "yay"

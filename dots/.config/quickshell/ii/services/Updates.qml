@@ -12,6 +12,9 @@ import Quickshell.Io
 Singleton {
     id: root
 
+    // Only Waffle has an updates button. Recheck when switching panels.
+    readonly property bool enabledForPanel: Config.ready && Config.options.updates.enableCheck
+        && Config.options.panelFamily === "waffle"
     property bool available: false
     property alias checking: checkUpdatesProc.running
     property int count: 0
@@ -21,7 +24,7 @@ Singleton {
 
     function load() {}
     function refresh() {
-        if (!available) return;
+        if (!enabledForPanel || !available) return;
         print("[Updates] Checking for system updates")
         checkUpdatesProc.running = true;
     }
@@ -29,7 +32,7 @@ Singleton {
     Timer {
         interval: Config.options.updates.checkInterval * 60 * 1000
         repeat: true
-        running: Config.ready && Config.options.updates.enableCheck
+        running: root.enabledForPanel
         onTriggered: {
             print("[Updates] Periodic update check due")
             root.refresh();
@@ -38,7 +41,7 @@ Singleton {
 
     Process {
         id: checkAvailabilityProc
-        running: Config.ready && Config.options.updates.enableCheck
+        running: root.enabledForPanel
         command: ["which", "checkupdates"]
         onExited: (exitCode, exitStatus) => {
             root.available = (exitCode === 0);

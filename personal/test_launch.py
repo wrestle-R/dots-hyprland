@@ -55,3 +55,30 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(install.main(), 0)
             stage.assert_called_once()
             deploy.assert_called_once_with(Path(directory).resolve(), stage.return_value)
+
+
+class ShellCompatibility(unittest.TestCase):
+    def test_compatible_skips_build(self):
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            install.ensure_quickshell()
+            run.assert_called_once_with(["/usr/bin/qs", "--private-check-compat"])
+
+    def test_mismatch_builds_in_clean_directory_then_checks_again(self):
+        commands = []
+        def record(command, **kwargs):
+            commands.append(command)
+            if command[0] == "makepkg":
+                self.assertTrue((Path(kwargs["cwd"]) / "PKGBUILD").is_file())
+                self.assertNotEqual(Path(kwargs["cwd"]), install.ROOT / "personal/quickshell")
+        with (patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),
+              patch.object(subprocess, "check_output", return_value="quickshell 0.3.2-1\n"),
+              patch.object(install, "run", side_effect=record)):
+            install.ensure_quickshell()
+        self.assertEqual(commands, [["makepkg", "-si"], ["/usr/bin/qs", "--private-check-compat"]])
+
+    def test_other_package_cannot_be_downgraded(self):
+        with (patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),
+              patch.object(subprocess, "check_output", return_value="quickshell 0.4.0-1"),
+              patch.object(install, "run") as run, self.assertRaises(RuntimeError)):
+            install.ensure_quickshell()
+        run.assert_not_called()

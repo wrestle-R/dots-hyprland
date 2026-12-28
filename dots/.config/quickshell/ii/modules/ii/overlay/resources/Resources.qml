@@ -13,6 +13,7 @@ import qs.modules.ii.overlay
 
 StyledOverlayWidget {
     id: root
+    Component.onCompleted: ResourceUsage.requestCpuFrequency()
     minimumWidth: 300
     minimumHeight: 200
     property list<var> resources: [

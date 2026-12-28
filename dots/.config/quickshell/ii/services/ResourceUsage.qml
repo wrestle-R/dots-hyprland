@@ -35,28 +35,16 @@ Singleton {
         return (kb / (1024 * 1024)).toFixed(1) + " GB";
     }
 
-    function updateMemoryUsageHistory() {
-        memoryUsageHistory = [...memoryUsageHistory, memoryUsedPercentage]
-        if (memoryUsageHistory.length > historyLength) {
-            memoryUsageHistory.shift()
-        }
-    }
-    function updateSwapUsageHistory() {
-        swapUsageHistory = [...swapUsageHistory, swapUsedPercentage]
-        if (swapUsageHistory.length > historyLength) {
-            swapUsageHistory.shift()
-        }
-    }
-    function updateCpuUsageHistory() {
-        cpuUsageHistory = [...cpuUsageHistory, cpuUsage]
-        if (cpuUsageHistory.length > historyLength) {
-            cpuUsageHistory.shift()
-        }
+    function appendSample(history, sample) {
+        if (historyLength <= 0) return [];
+        const next = history.slice(Math.max(0, history.length - historyLength + 1));
+        next.push(sample);
+        return next;
     }
     function updateHistories() {
-        updateMemoryUsageHistory()
-        updateSwapUsageHistory()
-        updateCpuUsageHistory()
+        memoryUsageHistory = appendSample(memoryUsageHistory, memoryUsedPercentage);
+        swapUsageHistory = appendSample(swapUsageHistory, swapUsedPercentage);
+        cpuUsageHistory = appendSample(cpuUsageHistory, cpuUsage);
     }
 
 	Timer {
@@ -100,18 +88,26 @@ Singleton {
 	FileView { id: fileMeminfo; path: "/proc/meminfo" }
     FileView { id: fileStat; path: "/proc/stat" }
 
+    // The bar needs usage history, but only the overlay shows maximum GHz.
+    property bool requestedCpuFrequency: false
+    function requestCpuFrequency() {
+        if (requestedCpuFrequency) return;
+        requestedCpuFrequency = true;
+        findCpuMaxFreqProc.running = true;
+    }
+
     Process {
         id: findCpuMaxFreqProc
         environment: ({
             LANG: "C",
             LC_ALL: "C"
         })
-        command: ["bash", "-c", "lscpu | grep 'CPU max MHz' | awk '{print $4}'"]
-        running: true
+        command: ["lscpu"]
         stdout: StdioCollector {
             id: outputCollector
             onStreamFinished: {
-                root.maxAvailableCpuString = (parseFloat(outputCollector.text) / 1000).toFixed(0) + " GHz"
+                const mhz = outputCollector.text.match(/^CPU max MHz:\s*([\d.]+)/m);
+                if (mhz) root.maxAvailableCpuString = (Number(mhz[1]) / 1000).toFixed(0) + " GHz"
             }
         }
     }
