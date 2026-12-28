@@ -11,6 +11,7 @@ ColumnLayout {
     id: root
     property bool active: false
     property var usage: null
+    property string lastUsageReply: ""
     property string errorText: ""
     property var speed: null
     readonly property color accent: "#ff914d"
@@ -39,7 +40,14 @@ ColumnLayout {
         speedReader.running = active;
         if (active) refresh();
     }
-    onUsageChanged: chart.requestPaint()
+    // Network totals can change without moving any of the seven points.
+    readonly property string chartMinutes: days.map(day => day.minutes).join(",")
+    onChartMinutesChanged: chart.requestPaint()
+    Connections {
+        target: Appearance.colors
+        function onColLayer0Changed() { chart.requestPaint(); }
+        function onColLayer0BorderChanged() { chart.requestPaint(); }
+    }
     onSelectedDayChanged: chart.requestPaint()
     Component.onCompleted: refresh()
 
@@ -63,10 +71,12 @@ ColumnLayout {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
+                    if (root.usage && text === root.lastUsageReply) return;
                     const result = JSON.parse(text);
                     if (!result.ok || !Array.isArray(result.days) || result.days.length !== 7)
                         throw new Error("Unavailable");
                     root.errorText = "";
+                    root.lastUsageReply = text;
                     root.usage = result;
                 } catch (error) {
                     root.usage = null;
@@ -149,14 +159,17 @@ ColumnLayout {
         Layout.topMargin: 4
         spacing: 12
         Repeater {
-            model: [
+            id: metricsRow
+            model: metrics.length
+            readonly property var metrics: [
                 { key: "hyprtrackToday", value: root.usage ? root.formatTime(root.usage.todayMinutes) : "—", label: "Screen time", hint: "Screen time recorded today. Resets at midnight IST." },
                 { key: "hyprtrackAverage", value: root.usage ? root.formatTime(root.usage.averageMinutes) : "—", label: "Daily average", hint: "Average across days with recorded usage in the last 7 days, including today. Times use IST." },
                 { key: "hyprtrackInternet", value: root.usage ? root.formatBytes(root.usage.todayInternetBytes) : "—", label: "Data today", hint: "Today’s downloads + uploads across apps and services, using IST. A dash means internet data is unavailable." }
             ]
             ColumnLayout {
                 id: metric
-                required property var modelData
+                required property int index
+                readonly property var modelData: metricsRow.metrics[index]
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 spacing: 4
@@ -302,13 +315,12 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 0
             Repeater {
-                model: root.days
+                model: root.days.length
                 StyledText {
-                    required property var modelData
                     required property int index
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
-                    text: modelData.label
+                    text: root.days[index]?.label ?? ""
                     font.pixelSize: 12
                     color: index === 6 ? root.accent : Appearance.colors.colSubtext
                 }

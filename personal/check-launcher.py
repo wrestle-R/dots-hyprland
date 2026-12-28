@@ -1,0 +1,60 @@
+"""Run the staged launcher against synthetic desktop files and usage data."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+import config
+
+
+def check(home, family, shell):
+    for name in ("config", "state", "cache", "data"):
+        (home / name).mkdir(parents=True)
+    settings = home / "config/illogical-impulse"
+    settings.mkdir()
+    (settings / "config.json").write_text(json.dumps({"panelFamily": family}))
+    apps = home / "data/applications"
+    apps.mkdir()
+    for i in range(80):
+        (apps / f"fixture-{i}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName=Fixture {i:02}\nExec=/usr/bin/true\n"
+            "Icon=utilities-terminal\nActions=New;\n\n[Desktop Action New]\nName=New\nExec=/usr/bin/true\n")
+    (apps / "new.pending").write_text("[Desktop Entry]\nType=Application\nName=Hotadded\nExec=/usr/bin/true\n")
+    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
+           "XDG_STATE_HOME": str(home / "state"), "XDG_CACHE_HOME": str(home / "cache"),
+           "XDG_DATA_HOME": str(home / "data"), "TEST_PANEL": family}
+    if env.get("WAYLAND_DISPLAY") and not os.path.isabs(env["WAYLAND_DISPLAY"]):
+        env["WAYLAND_DISPLAY"] = str(Path(env["XDG_RUNTIME_DIR"]) / env["WAYLAND_DISPLAY"])
+    runtime = home / "runtime"
+    runtime.mkdir(mode=0o700)
+    env["XDG_RUNTIME_DIR"] = str(runtime)
+    env["XDG_DATA_DIRS"] = "/usr/share"
+    env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={home}/unused"
+    home.chmod(0o700)
+    with tempfile.TemporaryFile(mode="w+") as log:
+        result = subprocess.run(["qs", "-p", str(shell)],
+                                env=env, stdout=log, stderr=subprocess.STDOUT, timeout=25)
+        log.seek(0)
+        logs = log.read()
+    errors = [line for line in logs.splitlines() if "Error:" in line or "ERROR" in line or "Binding loop" in line]
+    if result.returncode or errors or "LAUNCHER_OK" not in logs:
+        raise RuntimeError(errors[-8:] or logs[-1200:])
+    print(f"PASS {family} launcher, app actions, drawer order and usage labels")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        shell = config.stage(root / "stage") / "quickshell/ii"
+        (shell / "shell.qml").write_bytes((Path(__file__).with_name("fixtures") / "launcher.qml").read_bytes())
+        directories = shell / "modules/common/Directories.qml"
+        directories.write_text(directories.read_text().split("// Cleanup on init")[0] + "}\n")
+        summary = shell / "modules/ii/sidebarLeft/HyprTrackSummary.qml"
+        summary.write_text(summary.read_text().replace("text: root.days[index]", 'objectName: "day" + index\n                    text: root.days[index]'))
+        widget = shell / "modules/ii/overview/SearchWidget.qml"
+        widget.write_text(widget.read_text().replace("    id: root", """    id: root
+    readonly property var testList: appResults
+    readonly property var testDrawer: apps.item""", 1))
+        for family in ("ii", "waffle"):
+            check(root / family, family, shell)

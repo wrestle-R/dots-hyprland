@@ -11,12 +11,22 @@ ColumnLayout {
     id: drawer
     spacing: 6
     transformOrigin: Item.Top
-    Component.onCompleted: reveal.start()
-    onExpandedChanged: reveal.restart()
+    onVisibleChanged: {
+        if (visible) reveal.restart();
+        else expanded = false;
+    }
+    onExpandedChanged: {
+        if (expanded) catalogRequested = true;
+        if (visible) reveal.restart();
+    }
+    // The retained drawer can reopen many times before its loader expires.
+    property bool catalogRequested: false
+    readonly property var catalog: catalogRequested
+        ? Array.from(AppSearch.list).sort((a, b) => a.name.localeCompare(b.name)) : []
     ParallelAnimation {
         id: reveal
-        NumberAnimation { target: drawer; property: "scale"; from: 0.97; to: 1; duration: 150; easing.type: Easing.OutCubic }
-        NumberAnimation { target: grid; property: "opacity"; from: 0.45; to: 1; duration: 135 }
+        NumberAnimation { target: drawer; property: "scale"; from: 0.97; to: 1; duration: 95; easing.type: Easing.OutCubic }
+        NumberAnimation { target: grid; property: "opacity"; from: 0.45; to: 1; duration: 85 }
     }
     signal returnToSearch()
     property bool expanded: false
@@ -24,8 +34,14 @@ ColumnLayout {
     readonly property var quickApps: {
         const preferred = [...Config.options.dock.pinnedApps, "zen", "t3code",
             "com.microsoft.VSCode", "io.github.wrestleR.SpotifyTui", "local.hyprland.camera"];
-        const installed = new Map(AppSearch.list.map(app => [app.id, app]));
-        return [...new Set(preferred)].map(id => installed.get(id)).filter(Boolean).slice(0, columns);
+        const installed = AppSearch.byId ?? new Map(AppSearch.list.map(app => [app.id, app]));
+        const row = [];
+        for (const id of new Set(preferred)) {
+            const app = installed.get(id);
+            if (app) row.push(app);
+            if (row.length === columns) break;
+        }
+        return row;
     }
     function focusGrid() {
         if (!grid.count) return;
@@ -80,7 +96,7 @@ ColumnLayout {
         cellHeight: 86
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        model: drawer.expanded ? Array.from(AppSearch.list).sort((a,b) => a.name.localeCompare(b.name)) : drawer.quickApps
+        model: drawer.expanded ? drawer.catalog : drawer.quickApps
         Keys.onUpPressed: {
             if (currentIndex < drawer.columns) drawer.returnToSearch();
             else moveCurrentIndexUp();
@@ -110,6 +126,7 @@ ColumnLayout {
                     Image {
                         id: appIcon
                         anchors.fill: parent
+                        asynchronous: drawer.expanded
                         sourceSize: Qt.size(42, 42)
                         fillMode: Image.PreserveAspectFit
                         readonly property string icon: tile.modelData.icon?.trim() ?? ""

@@ -1,0 +1,124 @@
+//@ pragma UseQApplication
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs
+import qs.services
+import qs.modules.common
+import qs.modules.ii.overview
+import qs.modules.ii.sidebarLeft
+
+ShellRoot {
+    id: root
+    property var metric
+    property var dayLabel
+    property int chartChanges: 0
+    Connections {
+        target: summary
+        function onChartMinutesChanged() { root.chartChanges++; }
+    }
+    property int catalogChanges: 0
+    Connections {
+        target: AppSearch
+        function onListChanged() { root.catalogChanges++; }
+    }
+    Process {
+        id: changeCatalog
+        property string apps: Quickshell.env("XDG_DATA_HOME") + "/applications/"
+        property bool removeEntry: false
+        command: ["mv", apps + (removeEntry ? "new.desktop" : "new.pending"),
+                        apps + (removeEntry ? "new.pending" : "new.desktop")]
+    }
+    function find(item, name) {
+        if (item.objectName === name) return item;
+        for (const child of item.children) {
+            const found = find(child, name);
+            if (found) return found;
+        }
+        return null;
+    }
+    function check(ok, message) { if (!ok) throw Error(message); }
+    Item {
+        width: 900; height: 800
+        SearchWidget { id: search }
+        HyprTrackSummary { id: summary; width: 380; active: false }
+    }
+    Component.onCompleted: {
+        GlobalStates.overviewOpen = true;
+        Config.blockWrites = true;
+    }
+    Timer {
+        interval: 1050; running: true; repeat: true
+        property int step: 0
+        onTriggered: {
+            const view = search.testList;
+            switch (++step) {
+            case 1:
+                root.check(Config.options.panelFamily === Quickshell.env("TEST_PANEL"), "Panel selection");
+                root.check(root.catalogChanges < 80, "Catalog rebuilt for every desktop entry");
+                root.check(search.testDrawer.catalog.length === 0, "Sorted before first open");
+                search.testDrawer.expanded = true;
+                const ordered = search.testDrawer.catalog;
+                root.check(ordered.length >= 80 && ordered.every((a,i) => !i || ordered[i-1].name.localeCompare(a.name) <= 0), "Order");
+                search.testDrawer.expanded = false;
+                search.testDrawer.expanded = true;
+                root.check(search.testDrawer.catalog === ordered, "Catalog rebuilt");
+                search.testDrawer.expanded = false;
+                search.setSearchingText("Fixture"); restart();
+                break;
+            case 2:
+                const rows = LauncherSearch.results;
+                root.check(rows.length >= 80 && view.count === rows.length, "Truncated results " + rows.length + " " + view.count + " " + LauncherSearch.query);
+                if (Config.options.panelFamily === "ii")
+                    root.check(LauncherSearch.appRows.size < 80, "Built every app row");
+                else
+                    root.check(rows.every(row => typeof row.type === "string"), "Waffle categories");
+                const last = rows.findIndex(row => row.id === "fixture-79");
+                root.check(last >= 0, "Missing app");
+                view.currentIndex = last;
+                view.positionViewAtIndex(last, ListView.Contain);
+                break;
+            case 3:
+                const row = view.currentItem.entry;
+                root.check(row.id === "fixture-79" && row.actions[0].name === "New" &&
+                           typeof row.actions[0].execute === "function", "Scroll and actions " + row.id);
+                search.setSearchingText("Fixture 02");
+                summary.usage = {todayMinutes: 3, averageMinutes: 3, days: Array(7).fill({label:"Mon", minutes: 3})};
+                root.metric = root.find(summary, "hyprtrackToday");
+                root.check(root.metric.text === "3m", "Initial usage");
+                root.dayLabel = root.find(summary, "day0");
+                root.check(root.dayLabel.text === "Mon", "Initial day");
+                root.chartChanges = 0;
+                for (let i = 1; i <= 75; i++) {
+                    summary.usage = {todayMinutes: 3, averageMinutes: 3, todayInternetBytes: i * 1000,
+                                     days: Array(7).fill({label:"Mon", minutes:3})};
+                }
+                root.check(root.chartChanges === 0 && root.find(summary, "hyprtrackInternet").text === "75.0 KB", "Network refresh");
+                summary.usage = {todayMinutes: 65, averageMinutes: 65, days: Array(7).fill({label:"Tue", minutes:65})};
+                root.check(root.chartChanges === 1, "Chart did not update");
+                break;
+            case 4:
+                root.check(view.currentItem.entry.id === "fixture-2", "Stale selection " + view.currentItem.entry.id);
+                root.check(root.metric === root.find(summary, "hyprtrackToday") && root.metric.text === "1h 05m", "Usage row replaced");
+                root.check(root.dayLabel === root.find(summary, "day0") && root.dayLabel.text === "Tue", "Day rollover");
+                summary.usage = null;
+                root.check(root.metric.text === "—", "Unavailable usage");
+                search.setSearchingText("Hotadded");
+                changeCatalog.running = true;
+                break;
+            case 5:
+                root.check(view.currentItem?.entry?.id === "new" &&
+                           search.testDrawer.catalog.some(app => app.id === "new"), "Added application missing");
+                changeCatalog.removeEntry = true;
+                changeCatalog.running = true;
+                break;
+            case 6:
+                root.check(!LauncherSearch.results.some(app => app.id === "new") &&
+                           !search.testDrawer.catalog.some(app => app.id === "new"), "Removed application retained");
+                console.log("LAUNCHER_OK");
+                Qt.quit();
+            }
+        }
+    }
+    Timer { interval: 14000; running: true; onTriggered: Qt.quit() }
+}
