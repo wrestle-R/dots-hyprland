@@ -59,10 +59,18 @@ Singleton {
         return !!window?.activeFocusItem;
     }
 
+    // Windows can disappear during reload before their deregistration runs.
+    readonly property var livePanels: dismissable.filter(w => Qt.isQtObject(w))
     HyprlandFocusGrab {
         id: grab
-        windows: root.dismissable.every(w => !w?.focusable) || root.dismissable.some(w => hasActive(w?.contentItem)) ? [...root.dismissable, ...root.persistent] : [...root.dismissable]
-        active: root.dismissable.length > 0
+        windows: {
+            const panels = root.livePanels;
+            if (!panels.length) return [];
+            if (panels.every(w => !w.focusable) || panels.some(w => root.hasActive(w.contentItem)))
+                return panels.concat(root.persistent.filter(w => Qt.isQtObject(w)));
+            return panels;
+        }
+        active: root.livePanels.length > 0
         onCleared: () => {
             root.dismiss();
         }
