@@ -107,7 +107,10 @@ ColumnLayout {
         Keys.onEnterPressed: currentItem?.clicked()
         delegate: RippleButton {
             id: tile
+            property bool pooled: false
+            GridView.onReused: pooled = false
             GridView.onPooled: {
+                pooled = true
                 down = undefined
                 if (typeof tile.cancelRipple === "function") tile.cancelRipple()
             }
@@ -146,7 +149,7 @@ ColumnLayout {
                         color: Appearance.colors.colSecondaryContainer
                         StyledText {
                             anchors.centerIn: parent
-                            text: Array.from(tile.modelData.name.trim())[0]?.toUpperCase() ?? "?"
+                            text: visible ? (Array.from(tile.modelData.name.trim())[0]?.toUpperCase() ?? "?") : ""
                             color: Appearance.colors.colOnSecondaryContainer
                             font.pixelSize: 20
                             font.weight: Font.DemiBold
@@ -156,6 +159,7 @@ ColumnLayout {
                     Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                 }
                 StyledText {
+                    id: appLabel
                     width: tile.width - 8
                     anchors.horizontalCenter: parent.horizontalCenter
                     horizontalAlignment: Text.AlignHCenter
@@ -163,7 +167,15 @@ ColumnLayout {
                     text: tile.modelData.id === "com.microsoft.VSCode" ? "VS Code" : tile.modelData.name
                     textFormat: Text.PlainText
                     font.pixelSize: Appearance.font.pixelSize.smaller
-                    StyledToolTip { visible: tile.hovered && parent.truncated; text: tile.modelData.name }
+                    // The tooltip owns animated content. Build it only on demand
+                    // and release it when a delegate leaves the visible grid.
+                    Loader {
+                        active: tile.visible && !tile.pooled && tile.hovered && appLabel.truncated
+                        sourceComponent: StyledToolTip {
+                            parent: appLabel
+                            text: tile.modelData.name
+                        }
+                    }
                 }
             }
         }
