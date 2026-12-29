@@ -1172,7 +1172,7 @@ class IntegrationManifestTests(unittest.TestCase):
 class CliphistSessionQmlTests(unittest.TestCase):
     @staticmethod
     def _stage_shell(root: Path, scenario_qml: str, *, include_overview=False, include_waffle=False,
-                     cliphist_script=None, pins_script=None, extra_env=None):
+                     cliphist_script=None, pins_script=None, extra_env=None, delay_collectors=False):
         import os
         edits = {item["path"]: item["after"] for item in json.loads((HERE / "clipboard-integration.json").read_text())}
         env_root = root / "env"
@@ -1241,7 +1241,19 @@ class CliphistSessionQmlTests(unittest.TestCase):
             return src
 
         # Real integrated QML files from clipboard-integration.json
-        write("services/Cliphist.qml", edits["quickshell/ii/services/Cliphist.qml"])
+        service = edits["quickshell/ii/services/Cliphist.qml"]
+        if delay_collectors:
+            # Qt closes the child's pipe at process exit, even if a grandchild
+            # inherited it. Delay the collector callback itself to exercise
+            # exit-before-collector order without relying on orphaned writers.
+            for owner in ("pinMatch", "readProc"):
+                marker = "onStreamFinished: {\n                " + owner + ".stdoutDone = true;"
+                assert marker in service
+                service = service.replace(marker, "onStreamFinished: delayed" + owner + ".start()\n"
+                                          "            function deliver() {\n                " + owner + ".stdoutDone = true;")
+                service = service.replace("    id: root", "    id: root\n    Timer { id: delayed" + owner +
+                                          "; interval: 240; onTriggered: " + owner + ".stdout.deliver() }", 1)
+        write("services/Cliphist.qml", service)
         write("services/LauncherSearch.qml", edits["quickshell/ii/services/LauncherSearch.qml"])
         if include_overview:
             write("modules/ii/overview/Overview.qml", adapt_headless_window(edits["quickshell/ii/modules/ii/overview/Overview.qml"]))
@@ -1758,6 +1770,140 @@ ShellRoot {
             self.assertEqual(res["before"], ["goodmut"])
             self.assertEqual(res["mid"], ["goodmut"])
             self.assertEqual(res["after"], ["accepted"])
+
+    def test_history_waits_for_output_and_exit_in_either_order(self):
+        helper = r"""#!/usr/bin/env python3
+import time
+print("1\tfirst", flush=True)
+time.sleep(.06)
+print("2\tsecond", flush=True)
+"""
+        scenario = r"""import QtQuick
+import Quickshell
+import qs.services
+ShellRoot {
+    id: test
+    property var replies: []
+    property bool early: false
+    Connections {
+        target: Cliphist
+        function onEntriesChanged() { test.replies.push(Cliphist.entries.slice()) }
+    }
+    Component.onCompleted: Cliphist.refresh()
+    Timer { interval: 180; running:true; onTriggered: test.early = test.replies.length > 0 }
+    Timer { interval: 650; running:true; onTriggered: {
+        console.log("TEST_RESULT "+JSON.stringify([test.early,test.replies])); Qt.quit()
+    } }
+}"""
+        for delayed in (False, True):
+            early, replies = self._run_staged("history-eof", scenario, cliphist_script=helper,
+                                               delay_collectors=delayed)[0]
+            self.assertEqual(replies, [["1\tfirst", "2\tsecond"]])
+            if delayed:
+                self.assertFalse(early)
+
+    def test_pin_match_and_reopen_wait_for_current_helpers(self):
+        helper = r"""#!/usr/bin/env python3
+import json, os, sys, time
+from pathlib import Path
+root = Path(os.environ["TEST_ROOT"])
+if sys.argv[1] == "list":
+    first = not (root / "listing").exists()
+    (root / "listing").touch()
+    if first:
+        time.sleep(.28)
+    print(json.dumps([{"id":"stale" if first else "fresh","sources":["1\ta","2\tb"]}]))
+else:
+    row = sys.stdin.read().strip()
+    start = root / "first"
+    if row == "1\ta":
+        start.write_text(str(time.monotonic()))
+        print("{}")
+    else:
+        elapsed = time.monotonic() - float(start.read_text())
+        print(json.dumps({row: "fresh" if elapsed >= .24 else "overlap"}))
+"""
+        scenario = r"""import QtQuick
+import Quickshell
+import qs.services
+ShellRoot {
+    id: test
+    property var seen: []
+    Connections {
+        target: Cliphist
+        function onPinnedEntriesChanged() { test.seen.push(Cliphist.pinnedEntries[0]?.id) }
+    }
+    Component.onCompleted: {
+        Cliphist.picker = {pinsRequested:false}
+        Cliphist.refreshPins()
+    }
+    Timer { running:true; interval:80; onTriggered: {
+        Cliphist.picker = {pinsRequested:false}
+        Cliphist.refreshPins()
+    } }
+    Timer { running:true; interval:500; onTriggered: Cliphist.entries=["1\ta"] }
+    Timer { running:true; interval:650; onTriggered: Cliphist.entries=["2\tb"] }
+    Timer { running:true; interval:1450; onTriggered: {
+        console.log("TEST_RESULT "+JSON.stringify([test.seen,Cliphist.pinnedHistory])); Qt.quit()
+    } }
+}"""
+        result, _ = self._run_staged("pin-reopen", scenario, pins_script=helper, delay_collectors=True)
+        self.assertEqual(result, [["fresh"], {"2\tb":"fresh"}])
+
+    def test_delete_during_a_read_and_reused_entry_after_wipe(self):
+        helper = r"""#!/usr/bin/env python3
+import os, sys, time
+from pathlib import Path
+root = Path(os.environ["TEST_ROOT"])
+if sys.argv[1] == "list":
+    if not (root/"listing").exists():
+        (root/"listing").touch()
+        time.sleep(.22)
+        print("1\tdelete")
+    print("2\tkeep")
+elif sys.argv[1] == "delete":
+    row = sys.stdin.read().strip()
+    with (root/"deletes").open("a") as log:
+        print(row, file=log)
+    time.sleep(.31)
+"""
+        scenario = r"""import QtQuick
+import Quickshell
+import qs.services
+ShellRoot {
+    id: test
+    property int stale: 0
+    property bool deleting: false
+    Connections {
+        target: Cliphist
+        function onEntriesChanged() {
+            if (test.deleting && Cliphist.entries.includes("1\tdelete")) test.stale++
+        }
+        function onHistoryCleared() { Cliphist.deleteEntry("3\treused") }
+    }
+    Component.onCompleted: {
+        Cliphist.entries = ["1\tdelete","2\tkeep"]
+        Cliphist.refresh()
+    }
+    Timer { running:true; interval:80; onTriggered: {
+        Cliphist.deleteEntry("1\tdelete")
+        test.deleting = true
+        if (Cliphist.entries.includes("1\tdelete")) test.stale++
+    } }
+    Timer { running:true; interval:620; onTriggered: Cliphist.deleteEntry("3\treused") }
+    Timer { running:true; interval:710; onTriggered: Cliphist.wipe() }
+    Timer { running:true; interval:1550; onTriggered: {
+        console.log("TEST_RESULT "+JSON.stringify([test.stale,Cliphist.entries])); Qt.quit()
+    } }
+}"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shell, _, env = self._stage_shell(root, scenario, cliphist_script=helper)
+            proc = subprocess.run(["qs", "-p", shell], env=env, text=True, capture_output=True, timeout=8)
+            logs = proc.stdout + proc.stderr
+            self.assertIn("TEST_RESULT ", logs)
+            self.assertEqual(json.loads(logs.split("TEST_RESULT ")[1].splitlines()[0]), [0, ["2\tkeep"]])
+            self.assertEqual((root/"deletes").read_text().splitlines(), ["1\tdelete","3\treused","3\treused"])
 
     def test_rapid_deletes_queued_exactly_once_and_cleared_on_wipe(self):
         cliphist = """#!/usr/bin/env python3
