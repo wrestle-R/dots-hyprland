@@ -28,6 +28,19 @@ class PixelTests(unittest.TestCase):
                 self.assertEqual(flags, {"inverted_dark": True})
                 np.testing.assert_array_equal(actual, 255 - reference[:, :, ::-1])
 
+    def test_ink_levels_match_linear_percentiles(self):
+        rng = np.random.default_rng(1234)
+        for size in [1, 2, 5, 6, 10, 11, 12, 51, 72, 256, 2048]:
+            for limit in (2, 256):
+                gray = rng.integers(0, limit, size=(1, size), dtype=np.uint8)
+                np.testing.assert_array_equal(ocr._ink_levels(gray), np.percentile(gray, [90, 10]))
+
+    def test_ink_edges_use_original_coordinates(self):
+        pixels = np.full((80, 120, 3), 255, dtype=np.uint8)
+        pixels[10:26, 20:42] = 0
+        boxes = [[[10, 8], [55, 29]], [[101, 66], [135, 85]], [[122, 66], [135, 85]]]
+        self.assertEqual(ocr.ink_edges(pixels, boxes), [(20, 42), (101, 120), (122, 120)])
+
     def test_light_and_invalid_regions(self):
         image = Image.new("RGB", (13, 21), (240, 210, 191))
         actual, flags = ocr.prepare(image)

@@ -20,6 +20,13 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(reconstruct(boxes,['indentedxx','toplinexxx','nestedxxxx','paragraphx']),'toplinexxx\n    indentedxx\n        nestedxxxx\n\nparagraphx\n')
     def test_same_line_fragments(self):
         self.assertEqual(reconstruct([box(0,0,50),box(80,1,50)],['hello','world']),'hello   world\n')
+    def test_dense_rows_keep_reading_order_and_spacing(self):
+        entries = [(box(i*60, row*25+i%3, 50, 10+i%5), f'{row}{i:04}')
+                   for row in range(5) for i in range(45)]
+        boxes, texts = zip(*reversed(entries))
+        expected = ''.join(' '.join(f'{row}{i:04}' for i in range(45))+'\n' for row in range(5))
+        self.assertEqual(reconstruct(boxes, texts), expected)
+
     def test_empty(self):self.assertEqual(reconstruct([],[]),'')
     def test_text_is_not_rewritten(self):
         self.assertEqual(reconstruct([box(0,0)],['a) :  x_y <>']),'a) :  x_y <>\n')

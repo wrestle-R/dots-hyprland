@@ -97,19 +97,43 @@ def prepare(image, crop=None):
     return bgr, {'inverted_dark': dark}
 
 
+def _ink_levels(gray):
+    """Linear 90th and 10th percentiles for the 256 possible gray levels."""
+    import cv2
+    import numpy as np
+
+    # OpenCV histogram counts are exact only through 2**24 pixels.
+    if gray.size > 2**24 or gray.dtype != np.uint8:
+        return np.percentile(gray, [90, 10])
+    counts = cv2.calcHist([gray], [0], None, [256], [0, 256]).ravel().cumsum()
+    def percentile(q):
+        position = (gray.size - 1) * q
+        rank = int(position)
+        fraction = position - rank
+        lo = int(counts.searchsorted(rank, side='right'))
+        if not fraction:
+            return float(lo)
+        hi = int(counts.searchsorted(rank + 1, side='right'))
+        # Match NumPy's interpolation from the nearer endpoint.
+        if fraction < 0.5:
+            return lo + (hi - lo) * fraction
+        return hi - (hi - lo) * (1 - fraction)
+    return percentile(0.9), percentile(0.1)
+
+
 def ink_edges(array,boxes):
     """Refine box padding for layout only; recognition pixels are never thresholded."""
     import numpy as np
     import cv2
     if not boxes:return []
-    gray=cv2.cvtColor(array,cv2.COLOR_BGR2GRAY)
     edges=[]
     for box in boxes:
-        x0=max(0,int(min(p[0] for p in box)));x1=min(gray.shape[1],int(max(p[0] for p in box))+1)
-        y0=max(0,int(min(p[1] for p in box)));y1=min(gray.shape[0],int(max(p[1] for p in box))+1)
-        crop=gray[y0:y1,x0:x1]
-        if crop.size:
-            light,dark=np.percentile(crop,[90,10])
+        x0=max(0,int(min(p[0] for p in box)));x1=min(array.shape[1],int(max(p[0] for p in box))+1)
+        y0=max(0,int(min(p[1] for p in box)));y1=min(array.shape[0],int(max(p[1] for p in box))+1)
+        pixels = array[y0:y1, x0:x1]
+        if pixels.size:
+            crop = cv2.cvtColor(pixels, cv2.COLOR_BGR2GRAY)
+            light, dark = _ink_levels(crop)
             threshold=light-max(20.0,(light-dark)*0.35)
             columns=np.flatnonzero(np.sum(crop<threshold,axis=0)>=max(1,crop.shape[0]*0.08))
             if len(columns):edges.append((x0+float(columns[0]),x0+float(columns[-1])+1));continue
