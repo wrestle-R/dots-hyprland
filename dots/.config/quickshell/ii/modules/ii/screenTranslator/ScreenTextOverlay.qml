@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Effects
 import Qt5Compat.GraphicalEffects
 import Quickshell
+import Quickshell.Io
 
 import qs
 import qs.modules.common
@@ -164,16 +165,60 @@ Item {
             root.handleError(msg);
         }
         onFinished: {
-            var values = outputData.translations.map(translation => translation.translatedText);
-            const keys = root.translationKeys;
-            root.translation = ({});
-            for (var i = 0; i < keys.length; i++) {
-                Object.assign(root.translation, {
-                    [keys[i]]: values[i]
-                });
+            root.applyTranslations(outputData.translations);
+        }
+    }
+
+    property var sampledColors: []
+
+    function applyTranslations(values) {
+        const translations = Object.create(null);
+        for (let i = 0; i < root.translationKeys.length; ++i)
+            translations[root.translationKeys[i]] = values[i]?.translatedText;
+        root.translation = translations;
+        root.loading = false;
+
+        // A new translation invalidates any pending samples. Send only geometry
+        // to the local helper, preserving paragraph indices for hidden rows.
+        sampler.active = false;
+        root.sampledColors = [];
+        const boxes = root.visionParagraphs.map(p => {
+            if (root.translate(p.text) === p.text) return null;
+            const v = p.boundingBox.vertices;
+            const x = v[0].x ?? 0, y = v[0].y ?? 0;
+            return [x, y, v[1].x - x, v[3].y - y];
+        });
+        if (boxes.some(box => box !== null)) {
+            sampler.boxes = boxes;
+            sampler.active = true;
+        }
+    }
+
+    Loader {
+        id: sampler
+        active: false
+        property var boxes: []
+        sourceComponent: Process {
+            id: worker
+            command: [root.textColorDetectionScriptPath, "--regions", root.screenshotPath]
+            stdinEnabled: true
+            running: true
+            onStarted: {
+                worker.write(JSON.stringify(sampler.boxes));
+                worker.stdinEnabled = false;
             }
-            // print("TRANSLATION:", JSON.stringify(root.translation));
-            root.loading = false;
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    if (sampler.item !== worker) return;
+                    try {
+                        const colors = JSON.parse(text);
+                        if (Array.isArray(colors) && colors.length === sampler.boxes.length)
+                            root.sampledColors = colors;
+                    } catch (error) {
+                        // The overlay remains readable with its theme colors.
+                    }
+                }
+            }
         }
     }
 
@@ -269,14 +314,14 @@ Item {
         required property var modelData
         property real scaleFactor: root.scaleFactor
         property list<var> boundingVertices: modelData.boundingBox.vertices
-        property real unscaledX: boundingVertices[0].x
-        property real unscaledY: boundingVertices[0].y
-        property real unscaledWidth: boundingVertices[1].x - boundingVertices[0].x
-        property real unscaledHeight: boundingVertices[3].y - boundingVertices[0].y
+        property real unscaledX: boundingVertices[0].x ?? 0
+        property real unscaledY: boundingVertices[0].y ?? 0
+        property real unscaledWidth: boundingVertices[1].x - unscaledX
+        property real unscaledHeight: boundingVertices[3].y - unscaledY
         
         // Calculate rotation based on first two vertices (top-left to top-right)
-        property real dx: boundingVertices[1].x - boundingVertices[0].x
-        property real dy: boundingVertices[1].y - boundingVertices[0].y
+        property real dx: boundingVertices[1].x - unscaledX
+        property real dy: (boundingVertices[1].y ?? 0) - unscaledY
         transformOrigin: Item.TopLeft
         rotation: {
             // Note rotation in qml is degrees clockwise
@@ -298,28 +343,11 @@ Item {
         readonly property string translatedText: root.translate(text)
         visible: translatedText != text
 
-        color: ColorUtils.transparentize(Appearance.colors.colSecondaryContainer, 0.4)
+        required property int index
+        readonly property var sample: root.sampledColors[index] ?? null
+        color: ColorUtils.transparentize(sample?.background ?? Appearance.colors.colSecondaryContainer, 0.4)
         Behavior on color {
             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-        }
-
-        Loader {
-            active: ti.visible
-            sourceComponent: MultiTurnProcess {
-                Component.onCompleted: {
-                    runSequence([ //
-                        [ //
-                            "bash", "-c", //
-                            `magick ${StringUtils.shellSingleQuoteEscape(root.screenshotPath)} +repage -crop ${StringUtils.shellSingleQuoteEscape(ti.unscaledWidth)}x${StringUtils.shellSingleQuoteEscape(ti.unscaledHeight)}+${StringUtils.shellSingleQuoteEscape(ti.unscaledX)}+${StringUtils.shellSingleQuoteEscape(ti.unscaledY)} png:- | ${root.textColorDetectionScriptPath}`
-                        ],
-                        (out => {
-                            var colorData = JSON.parse(out);
-                            ti.color = ColorUtils.transparentize(colorData.background, 0.4);
-                            tiText.color = colorData.text;
-                        })
-                    ]);
-                }
-            }
         }
 
         SqueezedAnnotationStyledText {
@@ -327,6 +355,7 @@ Item {
             width: parent.width
             height: parent.height
             text: ti.translatedText
+            color: ti.sample?.text ?? Appearance.m3colors.m3onBackground
             scaleFactor: root.scaleFactor
 
             Behavior on color {
