@@ -16,6 +16,19 @@ HERE = Path(__file__).resolve().parent
 CONFIG_DIRS = ("hypr", "quickshell/ii", "illogical-impulse")
 
 
+# Exact released helpers from the two supported clipboard packages.
+PREVIOUS_HELPERS = {
+    "clipboard-pins.py": [
+        "39852a59492b50d560e3fef73cf67bf389f980d178141e2294c9af4075150d9e",
+        "55e7e40db8dcd1bb9782ba5dd5e0c92d0f6b4f25a499266f692a67f46ae08711"
+    ],
+    "clipboard-paste.py": [
+        "ae0178cc4404edb18207f2b6c5a43810713041196557e3544d2cfbe34cfefecc",
+        "cf7f68948e4e084366fb154edc6decb4984cf35ea517fcf7d71de94843d6ea7e"
+    ]
+}
+
+
 class CompatibilityError(Exception):
     pass
 
@@ -73,13 +86,17 @@ def plan(config_root):
         if text.count(before) != 1:
             raise CompatibilityError(f"Upstream integration changed in {relative}; no files were installed.")
         updated[path] = text.replace(before, after, 1)
-    for name in ("clipboard-paste.py", "clipboard-pins.py"):
+    for name in ("clipboard-paste.py", "clipboard-pins.py", "hypr_snapshot.py"):
         source = HERE / name
-        if not source.exists() and name == "clipboard-pins.py":
+        if not source.exists() and name != "clipboard-paste.py":
             continue  # Supports minimal integration fixtures and older saved packages.
         helper = config_root / "hypr/custom/scripts" / name
         original[helper] = helper.read_bytes() if helper.exists() else None
-        updated[helper] = source.read_text()
+        candidate = source.read_bytes()
+        if (original[helper] not in (None, candidate)
+                and hashlib.sha256(original[helper]).hexdigest() not in PREVIOUS_HELPERS.get(name, ())):
+            raise CompatibilityError(f"Existing {name} has local edits.")
+        updated[helper] = candidate.decode()
     return [(path, original[path], text.encode()) for path, text in updated.items()
             if original[path] != text.encode()]
 
@@ -106,6 +123,11 @@ def install(config_root, backup_root):
         print("Clipboard integration already installed; no changes needed.")
         return
     saved = backup(config_root, backup_root)
+    apply_changes(changes)
+    print(f"Installed clipboard integration ({len(changes)} files). Previous configs: {saved}")
+
+
+def apply_changes(changes):
     # A snapshot can take time; refuse to overwrite edits made while it was being copied.
     for path, old, _ in changes:
         current = path.read_bytes() if path.exists() else None
@@ -124,7 +146,6 @@ def install(config_root, backup_root):
             else:
                 write_atomic(path, old, mode)
         raise
-    print(f"Installed clipboard integration ({len(changes)} files). Previous configs: {saved}")
 
 
 def restore(config_root, backup_root, source):

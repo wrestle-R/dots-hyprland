@@ -36,6 +36,12 @@ def run(argv, **kwargs):
 
 
 def hypr(command, *args):
+    if not args:
+        try:
+            from hypr_snapshot import read
+            return read(command)
+        except (ImportError, OSError, ValueError, KeyError):
+            pass
     try:
         return json.loads(run(["hyprctl", "-j", command, *args], capture_output=True).stdout)
     except (ValueError, UnicodeError) as error:
@@ -149,16 +155,47 @@ def wait_for_target(target):
     return window
 
 
+def copy_pin(identifier):
+    # Load the trusted sibling only on a pinned paste. Its snapshot verifies the
+    # complete payload under a shared lock, then releases the lock before wl-copy.
+    import importlib.util
+    import signal
+
+    def expired(*_):
+        raise PasteError("Pinned clipboard operation timed out.")
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(5)
+    try:
+        spec = importlib.util.spec_from_file_location("clipboard_pins", Path(__file__).with_name("clipboard-pins.py"))
+        pins = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pins)
+        try:
+            with pins.PinStore().snapshot(identifier) as (payload, _):
+                run(["wl-copy"], stdin=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except pins.PinError as error:
+            raise PasteError(str(error)) from error
+    except (OSError, ImportError, AttributeError, KeyError) as error:
+        raise PasteError("Could not read the pinned clipboard item.") from error
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def paste(entry_id, target):
     if re.fullmatch(r"pin:[0-9a-f]{64}", entry_id):
-        data = run(["python3", str(Path(__file__).with_name("clipboard-pins.py")),
-                    "read", entry_id[4:]], capture_output=True).stdout
+        copy_pin(entry_id[4:])
     elif re.fullmatch(r"[0-9]+", entry_id):
-        # cliphist 0.7 parses a bare numeric stdin value literally; a trailing newline fails.
-        data = run(["cliphist", "decode"], input=entry_id.encode(), capture_output=True).stdout
+        # Decode first: a direct pipe could publish truncated data on failure.
+        try:
+            with os.fdopen(os.memfd_create("clipboard-paste"), "w+b") as payload:
+                run(["cliphist", "decode"], input=entry_id.encode(), stdout=payload, stderr=subprocess.DEVNULL)
+                payload.seek(0)
+                run(["wl-copy"], stdin=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            raise PasteError("Could not buffer the clipboard item.") from error
     else:
         raise PasteError("Invalid clipboard item.")
-    run(["wl-copy"], input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     window = wait_for_target(target)
     deliver(target, window)
 
