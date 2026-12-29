@@ -92,13 +92,16 @@ sub finish_one {
     print "FILE $source\n" if $source !~ /[\r\n]/;
 }
 
-sub generate {
-    my ($source) = @_;
-    return if $source =~ /\.(?:gif|mp4|webm|mkv|avi|mov)\z/i;
-    # Match ThumbnailImage.qml's encodeURIComponent on each UTF-8 path component.
-    my $encoded = $source;
+# Match ThumbnailImage.qml's encodeURIComponent on UTF-8 path components.
+sub encode_path {
+    my ($encoded) = @_;
     $encoded =~ s{([^a-zA-Z0-9.~_!()*'/-])}{sprintf '%%%02X', ord $1}ge;
-    my $output = "$cache/" . md5_hex("file://$encoded") . '.png';
+    return $encoded;
+}
+
+sub generate {
+    my ($source, $prefix, $name) = @_;
+    my $output = "$cache/" . md5_hex($prefix, encode_path($name)) . '.png';
     my @original = stat($source);
     return unless @original && -f _;
     my @cached = stat($output);
@@ -129,14 +132,15 @@ sub generate {
 }
 
 if ($mode eq 'file') {
-    generate($target);
+    generate($target, 'file://', $target) unless $target =~ /\.(?:gif|mp4|webm|mkv|avi|mov)\z/i;
 } else {
     opendir(my $folder, $target) or die "Cannot read directory: $!\n";
     $target =~ s{/+\z}{};
+    my $prefix = 'file://' . encode_path("$target/");
     while (!$cancelled && defined(my $name = readdir $folder)) {
         next if $name =~ /^\./;
         next unless $name =~ /\.(?:jpe?g|png|webp|avif|bmp|svg|tiff?|heic|jxl)\z/i;
-        generate("$target/$name");
+        generate("$target/$name", $prefix, $name);
     }
 }
 finish_one() while %jobs;
