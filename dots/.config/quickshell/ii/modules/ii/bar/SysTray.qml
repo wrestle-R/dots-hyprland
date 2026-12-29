@@ -55,7 +55,7 @@ Item {
     HyprlandFocusGrab {
         id: focusGrab
         active: false
-        windows: [trayOverflowLayout.QsWindow?.window, root.activeMenu]
+        windows: [overflowPopup.item, root.activeMenu].filter(window => !!window)
         onCleared: {
             root.trayOverflowOpen = false;
             if (root.activeMenu) {
@@ -107,7 +107,6 @@ Item {
                 active: root.trayOverflowOpen && root.unpinnedItems.length > 0
 
                 GridLayout {
-                    id: trayOverflowLayout
                     anchors.centerIn: parent
                     columns: Math.ceil(Math.sqrt(root.unpinnedItems.length))
                     columnSpacing: 10

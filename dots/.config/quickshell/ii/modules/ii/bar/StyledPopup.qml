@@ -10,7 +10,9 @@ LazyLoader {
     id: root
 
     property Item hoverTarget
-    default property Item contentItem
+    // Defer the contents as well as the window. Otherwise every hidden row
+    // stays subscribed to resource, battery and weather changes.
+    default property Component popupContent
     property real popupBackgroundMargin: 0
 
     active: hoverTarget && hoverTarget.containsMouse
@@ -68,11 +70,15 @@ LazyLoader {
                 topMargin: Appearance.sizes.elevationMargin + root.popupBackgroundMargin * (!popupWindow.anchors.top)
                 bottomMargin: Appearance.sizes.elevationMargin + root.popupBackgroundMargin * (!popupWindow.anchors.bottom)
             }
-            implicitWidth: root.contentItem.implicitWidth + margin * 2
-            implicitHeight: root.contentItem.implicitHeight + margin * 2
+            implicitWidth: body.implicitWidth + margin * 2
+            implicitHeight: body.implicitHeight + margin * 2
             color: Appearance.m3colors.m3surfaceContainer
             radius: Appearance.rounding.small
-            children: [root.contentItem]
+            Loader {
+                id: body
+                anchors.centerIn: parent
+                sourceComponent: root.popupContent
+            }
 
             border.width: 1
             border.color: Appearance.colors.colLayer0Border
