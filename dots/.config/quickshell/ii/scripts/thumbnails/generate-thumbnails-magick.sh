@@ -65,8 +65,9 @@ sub complete_png {
     my ($path) = @_;
     open my $image, '<:raw', $path or return 0;
     my ($header, $end);
-    return read($image, $header, 8) == 8 && $header eq "\x89PNG\r\n\x1a\n"
-        && seek($image, -12, 2) && read($image, $end, 12) == 12
+    # Only fetch the two PNG markers, even on a large warm cache.
+    return sysread($image, $header, 8) == 8 && $header eq "\x89PNG\r\n\x1a\n"
+        && sysseek($image, -12, 2) && sysread($image, $end, 12) == 12
         && $end eq "\0\0\0\0IEND\xaeB\x60\x82";
 }
 
