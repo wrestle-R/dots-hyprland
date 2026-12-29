@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 // License: GPLv3
 
 import qs.modules.common
-import qs.modules.common.functions
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
@@ -191,7 +190,6 @@ Singleton {
     // Anti-flashbang
     property int workspaceAnimationDelay: 500
     property int contentSwitchDelay: 30
-    property string screenshotDir: "/tmp/quickshell/brightness/antiflashbang"
     function brightnessMultiplierForLightness(x: real): real {
         // I hand picked some values and fitted an exponential curve for this
         // 6.600135 + 216.360356 * e^(-0.0811129189x)
@@ -204,45 +202,65 @@ Singleton {
             id: screenScope
             required property var modelData
             property string screenName: modelData.name
-            property string screenshotPath: `${root.screenshotDir}/screenshot-${screenName}.png`
+            readonly property bool enabled: Config.options.light.antiFlashbang.enable && Appearance.m3colors.darkmode
+            property bool pending: false
+            property bool discard: false
+            onEnabledChanged: {
+                if (enabled) return;
+                screenshotTimer.stop();
+                pending = false;
+                discard = true;
+            }
             Connections {
-                enabled: Config.options.light.antiFlashbang.enable && Appearance.m3colors.darkmode
+                enabled: screenScope.enabled
                 target: Hyprland
                 function onRawEvent(event) {
-                    if (["activewindowv2", "windowtitlev2"].includes(event.name)) {
-                        screenshotTimer.interval = root.contentSwitchDelay;
-                        screenshotTimer.restart();
-                    } else if (["workspacev2"].includes(event.name)) {
-                        screenshotTimer.interval = root.workspaceAnimationDelay;
-                        screenshotTimer.restart();
-                    }
+                    if (event.name === "activewindowv2" || event.name === "windowtitlev2")
+                        screenScope.schedule(root.contentSwitchDelay);
+                    else if (event.name === "workspacev2")
+                        screenScope.schedule(root.workspaceAnimationDelay);
                 }
             }
 
+            function schedule(delay) {
+                pending = false;
+                discard = true;
+                screenshotTimer.interval = delay;
+                screenshotTimer.restart();
+            }
+
+            // A burst needs only the last sample. Never start a second pipeline
+            // while the old one still owns the capture stream.
+            function sample() {
+                if (!enabled || screenshotTimer.running) return;
+                pending = screenshotProc.running;
+                if (pending) return;
+                discard = false;
+                screenshotProc.running = true;
+            }
             Timer {
                 id: screenshotTimer
-                interval: 700 // This is what I have for a Hyprland ws anim
-                onTriggered: {
-                    screenshotProc.running = false;
-                    screenshotProc.running = true;
-                }
+                onTriggered: screenScope.sample()
             }
 
             Process {
                 id: screenshotProc
-                command: ["bash", "-c",
-                    `mkdir -p '${StringUtils.shellSingleQuoteEscape(root.screenshotDir)}'`
-                    + ` && grim -o '${StringUtils.shellSingleQuoteEscape(screenScope.screenName)}' -`
-                    + ` | magick png:- -colorspace Gray -format "%[fx:mean*100]" info:`
-                ]
-                stdout: StdioCollector {
-                    id: lightnessCollector
-                    onStreamFinished: {
-                        Quickshell.execDetached(["rm", screenScope.screenshotPath]); // Cleanup
-                        const lightness = lightnessCollector.text
-                        const newMultiplier = root.brightnessMultiplierForLightness(parseFloat(lightness))
-                        Brightness.getMonitorForScreen(screenScope.modelData).setBrightnessMultiplier(newMultiplier)
+                // Stream lossless RGB directly. No PNG codec or temporary files.
+                command: ["timeout", "5s", "bash", "-o", "pipefail", "-c",
+                    'grim -o "$1" -t ppm - | magick ppm:- -colorspace Gray -format "%[fx:mean*100]" info:',
+                    "brightness", screenScope.screenName]
+                stdout: StdioCollector {}
+                onExited: code => {
+                    if (screenScope.pending) {
+                        Qt.callLater(screenScope.sample);
+                        return;
                     }
+                    if (code !== 0 || screenScope.discard || !screenScope.enabled) return;
+                    const value = stdout.text.trim();
+                    const lightness = Number(value);
+                    if (!value || !(lightness >= 0 && lightness <= 100)) return;
+                    const monitor = root.getMonitorForScreen(screenScope.modelData);
+                    if (monitor) monitor.setBrightnessMultiplier(root.brightnessMultiplierForLightness(lightness));
                 }
             }
         }
