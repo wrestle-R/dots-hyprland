@@ -15,6 +15,7 @@ WMouseAreaButton {
     id: root
 
     required property int workspace
+    required property var windows
     property bool newWorkspace: false
     property bool droppable: false
 
@@ -90,7 +91,7 @@ WMouseAreaButton {
 
                     Repeater {
                         model: ScriptModel {
-                            values: HyprlandData.toplevelsForWorkspace(root.workspace)
+                            values: root.windows
                         }
                         delegate: ScreencopyView {
                             required property var modelData

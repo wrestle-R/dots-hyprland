@@ -60,40 +60,21 @@ Rectangle {
     property real maxWindowWidth: 738
     property real padding: 52
     property real spacing: 25
-    readonly property list<var> toplevels: ToplevelManager.toplevels.values.filter(t => {
-        const client = HyprlandData.clientForToplevel(t);
-        return client && client.workspace.id === HyprlandData.activeWorkspace?.id;
-    })
-    readonly property list<var> arrangedToplevels: {
-        const maxRowWidth = width - padding * 2;
-        const count = toplevels.length;
-        const resultLayout = [];
-
-        var i = 0;
-        while (i < count) {
-            var row = [];
-            var rowWidth = 0;
-            var j = i;
-
-            while (j < count) {
-                const toplevel = toplevels[j];
-                const client = HyprlandData.clientForToplevel(toplevel);
-                const scaledSize = WindowLayout.scaleWindow(client, maxWindowWidth, maxWindowHeight);
-
-                if (rowWidth + scaledSize.width <= maxRowWidth || row.length === 0) {
-                    row.push(toplevel);
-                    rowWidth += scaledSize.width;
-                    j++;
-                } else {
-                    break;
-                }
-            }
-
-            resultLayout.push(row);
-            i = j;
+    readonly property int activeId: HyprlandData.activeWorkspace?.id ?? 0
+    // Build the strip and active grid from the same ordered Wayland snapshot.
+    readonly property var windowsByWorkspace: {
+        const groups = Object.create(null);
+        for (const top of ToplevelManager.toplevels.values) {
+            const id = HyprlandData.clientForToplevel(top)?.workspace?.id;
+            if (!Number.isInteger(id)) continue;
+            if (!groups[id]) groups[id] = [];
+            groups[id].push(top);
         }
-        return resultLayout;
+        return groups;
     }
+    readonly property var buildRows: WindowLayout.createRowBuilder()
+    readonly property var arrangedToplevels: buildRows(windowsByWorkspace[activeId] ?? [],
+        top => HyprlandData.clientForToplevel(top), width - padding * 2, maxWindowWidth, maxWindowHeight)
 
     MouseArea {
         z: 0
@@ -151,12 +132,12 @@ Rectangle {
                         property int mappedX: {
                             // print("AAAWAWAAWAWWA: ", -(clientRow.x + clientGridArea.x + root.padding));
                             var rootPosToThis = -(clientRow.x + clientGridArea.x + root.padding);
-                            return rootPosToThis + hyprlandClient.at[0];
+                            return rootPosToThis + (hyprlandClient?.at?.[0] ?? 0);
                         }
                         property int mappedY: {
                             // print("AAAWAWAAWAWWA YYYY YUIUSDFOIU: ", clientRow.y + windowListView.y + root.padding + windowItem.titleBarImplicitHeight)
                             var rootPosToThis = -(clientRow.y + windowListView.y + root.padding + windowItem.titleBarImplicitHeight);
-                            return rootPosToThis + hyprlandClient.at[1];
+                            return rootPosToThis + (hyprlandClient?.at?.[1] ?? 0);
                         }
                         property int openedX: 0
                         property int openedY: 0
@@ -185,7 +166,8 @@ Rectangle {
                                     root.draggingWindow = true;
                                 } else {
                                     root.draggingWindow = false;
-                                    if (root.hoveredWorkspace !== null && root.hoveredWorkspace.workspace !== windowItem.hyprlandClient.workspace.id) {
+                                    if (root.hoveredWorkspace !== null && windowItem.hyprlandClient?.workspace &&
+                                            root.hoveredWorkspace.workspace !== windowItem.hyprlandClient.workspace.id) {
                                         Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${root.hoveredWorkspace.workspace}, follow = false, window = "address:${windowItem.hyprlandClient.address}" })`)
                                     } else {
                                         windowItem.openedX = 0;
@@ -253,20 +235,17 @@ Rectangle {
                 clip: true
                 spacing: 4
 
-                function reposition() {
-                    positionViewAtIndex(HyprlandData.activeWorkspace.id - 1, ListView.Contain);
-                }
-
                 Connections {
-                    target: HyprlandData
-                    function onActiveWorkspaceChanged() {
-                        workspaceListView.reposition();
+                    target: root
+                    function onActiveIdChanged() {
+                        if (root.activeId > 0)
+                            workspaceListView.positionViewAtIndex(root.activeId - 1, ListView.Contain);
                     }
                 }
                 model: IndexModel {
                     id: workspaceIndexModel
                     count: {
-                        const maxWorkspaceId = Math.max.apply(null, HyprlandData.workspaces.map(ws => ws.id));
+                        const maxWorkspaceId = Math.max.apply(null, HyprlandData.workspaceIds);
                         return Math.max(maxWorkspaceId, 1) + 1;
                     }
                 }
@@ -274,6 +253,7 @@ Rectangle {
                     id: workspaceItem
                     required property int index
                     workspace: index + 1
+                    windows: root.windowsByWorkspace[workspace] ?? []
                     newWorkspace: index == workspaceIndexModel.count - 1
 
                     droppable: root.hoveredWorkspace === workspaceItem
