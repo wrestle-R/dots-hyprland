@@ -1,13 +1,8 @@
 #!/usr/bin/env -S\_/bin/sh\_-c\_"source\_\$(eval\_echo\_\$ILLOGICAL_IMPULSE_VIRTUAL_ENV)/bin/activate&&exec\_python\_-E\_"\$0"\_"\$@""
 import argparse
-import math
-import json
-from PIL import Image
-from materialyoucolor.quantize import QuantizeCelebi
-from materialyoucolor.score.score import Score
 from materialyoucolor.hct import Hct
 from materialyoucolor.dynamiccolor.material_dynamic_colors import MaterialDynamicColors
-from materialyoucolor.utils.color_utils import (rgba_from_argb, argb_from_rgb, argb_from_rgba)
+from materialyoucolor.utils.color_utils import (rgba_from_argb, argb_from_rgb)
 from materialyoucolor.utils.math_utils import (sanitize_degrees_double, difference_degrees, rotation_direction)
 
 parser = argparse.ArgumentParser(description='Color generation script')
@@ -33,7 +28,8 @@ hex_to_argb = lambda hex_code: argb_from_rgb(int(hex_code[1:3], 16), int(hex_cod
 display_color = lambda rgba : "\x1B[38;2;{};{};{}m{}\x1B[0m".format(rgba[0], rgba[1], rgba[2], "\x1b[7m   \x1b[7m")
 
 def calculate_optimal_size (width: int, height: int, bitmap_size: int) -> (int, int):
-    image_area = width * height;
+    import math
+    image_area = width * height
     bitmap_area = bitmap_size ** 2
     scale = math.sqrt(bitmap_area/image_area) if image_area > bitmap_area else 1
     new_width = round(width * scale)
@@ -44,9 +40,8 @@ def calculate_optimal_size (width: int, height: int, bitmap_size: int) -> (int, 
         new_height = 1
     return new_width, new_height
 
-def harmonize (design_color: int, source_color: int, threshold: float = 35, harmony: float = 0.5) -> int:
+def _harmonize_with_hct (design_color: int, to_hct: Hct, threshold: float = 35, harmony: float = 0.5) -> int:
     from_hct = Hct.from_int(design_color)
-    to_hct = Hct.from_int(source_color)
     difference_degrees_ = difference_degrees(from_hct.hue, to_hct.hue)
     rotation_degrees = min(difference_degrees_ * harmony, threshold)
     output_hue = sanitize_degrees_double(
@@ -58,27 +53,96 @@ def boost_chroma_tone (argb: int, chroma: float = 1, tone: float = 1) -> int:
     hct = Hct.from_int(argb)
     return Hct.from_hct(hct.hue, hct.chroma * chroma, hct.tone * tone).to_int()
 
+def _resize_exact_bicubic (image, new_width: int, new_height: int, Image):
+    width, height = image.size
+    pixel_count = width * height
+    if pixel_count < 3_000_000 or new_width >= width or image.mode not in ("RGB", "RGBA"):
+        return image.resize((new_width, new_height), Image.Resampling.BICUBIC)
+    import os
+    import threading
+    n_threads = min(8, os.cpu_count() or 1)
+    if n_threads <= 1 or height < n_threads * 4:
+        return image.resize((new_width, new_height), Image.Resampling.BICUBIC)
+
+    # Decode on the main thread once; Pillow's lazy decoders are not thread-safe.
+    # For RGBA, Pillow's BICUBIC resize converts to premultiplied 'RGBa', resamples,
+    # then converts back to 'RGBA'. Converting once and splitting horizontal strips
+    # keeps the result bit-exact for both opaque and semi-transparent images.
+    image.load()
+    is_rgba = image.mode == "RGBA"
+    work_image = image.convert("RGBa") if is_rgba else image
+    work_mode = work_image.mode
+    strip_h = height // n_threads
+    strips = [None] * n_threads
+    errors = []
+
+    def worker(i):
+        try:
+            y0 = i * strip_h
+            y1 = height if i == n_threads - 1 else y0 + strip_h
+            strips[i] = work_image.resize(
+                (new_width, y1 - y0),
+                Image.Resampling.BICUBIC,
+                box=(0, y0, width, y1),
+            )
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(n_threads - 1)]
+    for thread in threads:
+        thread.start()
+    worker(n_threads - 1)
+    for thread in threads:
+        thread.join()
+    if errors:
+        raise errors[0]
+
+    mid = Image.new(work_mode, (new_width, height))
+    y = 0
+    for strip in strips:
+        mid.paste(strip, (0, y))
+        y += strip.height
+    result = mid.resize((new_width, new_height), Image.Resampling.BICUBIC) if new_height < height else mid
+    return result.convert("RGBA") if is_rgba else result
+
+def _write_file_atomic (path: str, content: str) -> None:
+    import os
+    import tempfile
+    parent = os.path.dirname(os.path.abspath(path))
+    fd, tmp_path = tempfile.mkstemp(dir=parent, prefix=".color-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, 'w') as file:
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
 darkmode = (args.mode == 'dark')
 transparent = (args.transparency == 'transparent')
 
 if args.path is not None:
+    from PIL import Image
+    from materialyoucolor.quantize import QuantizeCelebi
+    from materialyoucolor.score.score import Score
     image = Image.open(args.path)
 
-    if image.format == "GIF":
+    if image.format == "GIF" and image.is_animated:
         image.seek(1)
 
-    if image.mode in ["L", "P"]:
+    if image.mode in ("1", "L", "LA", "P") or len(image.getbands()) < 3:
         image = image.convert('RGB')
     wsize, hsize = image.size
     wsize_new, hsize_new = calculate_optimal_size(wsize, hsize, args.size)
     if wsize_new < wsize or hsize_new < hsize:
-        image = image.resize((wsize_new, hsize_new), Image.Resampling.BICUBIC)
+        image = _resize_exact_bicubic(image, wsize_new, hsize_new, Image)
     colors = QuantizeCelebi(list(image.getdata()), 128)
     argb = Score.score(colors)[0]
-
-    if args.cache is not None:
-        with open(args.cache, 'w') as file:
-            file.write(argb_to_hex(argb))
     hct = Hct.from_int(argb)
     if(args.smart):
         if(hct.chroma < 20):
@@ -133,11 +197,14 @@ else:
 
 # Terminal Colors
 if args.termscheme is not None:
+    import json
     with open(args.termscheme, 'r') as f:
         json_termscheme = f.read()
     term_source_colors = json.loads(json_termscheme)['dark' if darkmode else 'light']
 
     primary_color_argb = hex_to_argb(material_colors['primary_paletteKeyColor'])
+    primary_color_hct = Hct.from_int(primary_color_argb)
+    tone_boost = 1 + (args.term_fg_boost * (1 if darkmode else -1))
     for color, val in term_source_colors.items():
         if(args.scheme == 'monochrome') :
             term_colors[color] = val
@@ -147,9 +214,12 @@ if args.termscheme is not None:
         elif args.blend_bg_fg and color == "term15":
             harmonized = boost_chroma_tone(hex_to_argb(material_colors['onSurface']), 3, 1)
         else:
-            harmonized = harmonize(hex_to_argb(val), primary_color_argb, args.harmonize_threshold, args.harmony)
-            harmonized = boost_chroma_tone(harmonized, 1, 1 + (args.term_fg_boost * (1 if darkmode else -1)))
+            harmonized = _harmonize_with_hct(hex_to_argb(val), primary_color_hct, args.harmonize_threshold, args.harmony)
+            harmonized = boost_chroma_tone(harmonized, 1, tone_boost)
         term_colors[color] = argb_to_hex(harmonized)
+
+if args.path is not None and args.cache is not None:
+    _write_file_atomic(args.cache, argb_to_hex(argb))
 
 if args.debug == False:
     print(f"$darkmode: {darkmode};")
