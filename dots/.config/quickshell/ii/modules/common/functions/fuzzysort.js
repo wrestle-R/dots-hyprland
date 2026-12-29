@@ -586,8 +586,11 @@ var algorithmSpaces = (preparedSearch, target, allowPartialMatch) => {
 }
 
 // we use this instead of just .normalize('NFD').replace(/[\u0300-\u036f]/g, '') because that screws with japanese characters
-// ASCII cannot contain accented letters or combining marks.
-var remove_accents = (str) => !/[^\x00-\x7f]/.test(str) ? str : str.replace(/\p{Script=Latin}+/gu, match => match.normalize('NFD')).replace(/[\u0300-\u036f]/g, '')
+// Most emoji descriptions are ASCII plus symbols, joiners and pictographs.
+// In UTF-16, high surrogates D83C–D83E cover U+1F000–1FBFF. Any other
+// high surrogate or possible Latin accent takes the original Unicode path.
+var needsNormalization = /[^\x00-\x7f\u200d\u20e3\u2600-\u27bf\ufe0f\ud83c-\ud83e\udc00-\udfff]/
+var remove_accents = (str) => !needsNormalization.test(str) ? str : str.replace(/\p{Script=Latin}+/gu, match => match.normalize('NFD')).replace(/[\u0300-\u036f]/g, '')
 
 var prepareLowerInfo = (str) => {
     str = remove_accents(str)
