@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 import apps
-from common import safe_target
+from common import digest, file_digest, safe_target
 import config
 import services
 
@@ -99,7 +99,7 @@ def install_network(home):
     sources = json.loads((ROOT / "personal/sources.lock.json").read_text())
     helper = next(source for source in sources if source["target"] == NETWORK_HELPER)
     script = safe_target(home, NETWORK_HELPER).read_bytes()
-    if apps.digest(script) != helper["sha256"]:
+    if digest(script) != helper["sha256"]:
         raise ValueError("HyprTrack network helper differs from the pinned source")
     run(["sudo", "bash", "-s", "--", pwd.getpwuid(os.getuid()).pw_name], input=script)
 
@@ -154,9 +154,8 @@ def doctor(home):
     models = json.loads((ROOT / "dots/.config/hypr/custom/ocr/models.json").read_text())
     for item in models.values():
         target = home / ".local/share/rdp-screen-ocr/models" / item["file"]
-        check("OCR " + item["file"], target.is_file() and apps.digest(target.read_bytes()) == item["sha256"])
-    for layer in config.LAYERS:
-        result = config.run_layer(ROOT / "dots/.config", home / ".config", layer, "check")
+        check("OCR " + item["file"], target.is_file() and file_digest(target) == item["sha256"])
+    for layer, result in config.check_layers(ROOT / "dots/.config", home / ".config"):
         installed = config.layer_installed(result)
         check(layer + " integration", installed)
         if not installed:

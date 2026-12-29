@@ -37,6 +37,8 @@ def check(home, family, shell):
                                 env=env, stdout=log, stderr=subprocess.STDOUT, timeout=25)
         log.seek(0)
         logs = log.read()
+    # Waffle loads audio services in a private runtime with no PipeWire socket.
+    logs = logs.replace(" ERROR quickshell.service.pipewire.loop: Failed to connect pipewire context. Errno: 112", "")
     errors = [line for line in logs.splitlines() if "Error:" in line or "ERROR" in line or "Binding loop" in line]
     if result.returncode or errors or "LAUNCHER_OK" not in logs:
         raise RuntimeError(errors[-8:] or logs[-1200:])
@@ -56,5 +58,8 @@ if __name__ == "__main__":
         widget.write_text(widget.read_text().replace("    id: root", """    id: root
     readonly property var testList: appResults
     readonly property var testDrawer: apps.item""", 1))
+        results = shell / "modules/waffle/startMenu/searchPage/SearchResults.qml"
+        results.write_text(results.read_text().replace("    id: root", """    id: root
+    readonly property alias testList: resultList""", 1))
         for family in ("ii", "waffle"):
             check(root / family, family, shell)

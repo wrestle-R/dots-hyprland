@@ -7,6 +7,8 @@ ShellRoot {
     property int changes: 0
     readonly property string mode: Quickshell.env("MODE")
     readonly property var expected: ({
+        overlap: ["one ■", "two ■"],
+        empty: ["one ■", "two ■"],
         split: ["one ■", "two ■"],
         titles: ["one ■", "two ■", "three ■"],
         "title-error": ["one ■", "fallback"]
@@ -36,11 +38,16 @@ ShellRoot {
     function checkSnapshot() {
         const title = expected[changes - 1];
         const stamp = mode === "titles" && changes === 2 ? "one ■" : title;
-        if (HyprlandData.monitors[0].stamp !== stamp || HyprlandData.layers.stamp !== stamp ||
+        if (HyprlandData.monitorsById[4] !== HyprlandData.monitors[0] ||
+                HyprlandData.monitorsById[0] !== undefined || HyprlandData.monitorsById[4].stamp !== stamp || HyprlandData.layers.stamp !== stamp ||
                 HyprlandData.workspaceById[3].lastwindowtitle !== title ||
                 HyprlandData.activeWorkspace.lastwindowtitle !== title ||
                 HyprlandData.windowByAddress["0"].title !== title)
             throw Error("Inconsistent snapshot");
+        if ((mode === "empty" || mode === "overlap") && changes === 1) {
+            HyprlandData.updateAll();
+            if (mode === "overlap") HyprlandData.requestRefresh(true);
+        }
         if (mode.startsWith("title") && changes === 1) {
             for (let i = 0; i < 20; ++i) {
                 HyprlandData.handleEvent("windowtitle");

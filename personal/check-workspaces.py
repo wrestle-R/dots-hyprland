@@ -29,6 +29,8 @@ def exercise(mode):
         root = Path(directory)
         services = root / "ii/services"
         services.mkdir(parents=True)
+        (services.parent / "GlobalStates.qml").write_text(
+            "pragma Singleton\nimport QtQuick\nQtObject { property bool screenLocked: false }\n")
         # Quickshell's own Hyprland backend also requests j/status on .socket.sock.
         # Use an independent endpoint for the service under test.
         source = HERE.parent / "dots/.config/quickshell/ii/services/HyprlandData.qml"
@@ -53,7 +55,7 @@ def exercise(mode):
             with subprocess.Popen(["qs", "-p", str(services.parent)], env=env,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
                 try:
-                    sequences = {"split": ("one", "two"), "missing": (),
+                    sequences = {"overlap": ("one", "empty", "two"), "empty": ("one", "empty", "two"), "split": ("one", "two"), "missing": (),
                                  "titles": ("one", "two", "three"), "title-error": ("one", "two")}
                     for title in sequences.get(mode, ("never",)):
                         connection, _ = server.accept()
@@ -64,7 +66,9 @@ def exercise(mode):
                             query = "j/clients ; j/workspaces ; j/activeworkspace" if short else QUERY
                             assert received == ("[[BATCH]]" + query).encode(), received
                             data = reply(title + " ■", short)
-                            if mode == "timeout":
+                            if title == "empty":
+                                connection.sendall(data.rsplit(b"\n\n\n", 1)[0] + b"\n\n\n{}")
+                            elif mode == "timeout":
                                 time.sleep(1.15)
                             elif mode == "broken" or (short and mode == "title-error"):
                                 connection.sendall(data[:-4])
@@ -79,7 +83,7 @@ def exercise(mode):
                         process.kill()
         assert "WORKSPACES_OK" in logs and "Error:" not in logs, logs[-1200:]
         calls = root / "calls"
-        if mode in ("split", "titles"):
+        if mode in ("split", "titles", "empty", "overlap"):
             assert not calls.exists()
         else:
             assert calls.read_text().splitlines() == ["--batch " + QUERY]
@@ -87,5 +91,5 @@ def exercise(mode):
 
 
 if __name__ == "__main__":
-    for case in ("split", "broken", "timeout", "missing", "titles", "title-error"):
+    for case in ("overlap", "empty", "split", "broken", "timeout", "missing", "titles", "title-error"):
         exercise(case)

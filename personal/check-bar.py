@@ -35,7 +35,7 @@ def replay(home, shell):
     apps.write_text(apps.read_text().replace("function guessIcon(str) {",
                     'function guessIcon(str) { console.log("ICON_LOOKUP", str);', 1))
     bar = shell / "modules/ii/bar/Workspaces.qml"
-    bar.write_text(bar.read_text().replace("id: root", "id: root\n    readonly property var icons: iconRepeater", 1)
+    bar.write_text(bar.read_text().replace("id: root", "id: root\n    readonly property var icons: iconRepeater\n    readonly property var workspaces: wsModel", 1)
                    .replace("delegate: WorkspaceItem {", "id: iconRepeater\n                delegate: WorkspaceItem {", 1))
     gauge = shell / "modules/ii/bar/Resource.qml"
     gauge.write_text(gauge.read_text().replace("id: root", "id: root\n    readonly property var arc: resourceCircProg", 1))

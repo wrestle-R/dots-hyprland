@@ -35,8 +35,7 @@ case "$*" in
         sleep 0.25
         for n in 1 2 3 4 5 6; do echo event; sleep 0.015; done ;;
     *'TYPE,STATE'*) printf 'ethernet:disconnected\nwifi:connected\n';;
-    *'CONNECTIVITY'*) echo full;;
-    *'radio wifi') echo enabled;;
+    *'CONNECTIVITY,WIFI'*) echo full:enabled;;
     *'NAME c show --active') printf 'Connected\nSecondary\n';;
     *'ACTIVE,SIGNAL'*)
         case "$phase" in
@@ -59,6 +58,8 @@ esac
             raise RuntimeError(logs[-1500:])
         commands = calls.read_text().splitlines()
         assert sum("dev wifi connect Replacement" in cmd for cmd in commands) == 3
+        assert not any(cmd.endswith("radio wifi") for cmd in commands)
+        assert sum("CONNECTIVITY,WIFI" in cmd for cmd in commands) == 2, commands
         print("PASS: grouped scans, signal, password retry, disappearing target and empty results")
 
 

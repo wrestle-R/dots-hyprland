@@ -12,7 +12,7 @@ import tarfile
 import tempfile
 from urllib.parse import urlparse
 
-from common import deploy, digest
+from common import VerifiedFile, deploy, file_digest
 
 HERE = Path(__file__).resolve().parent
 
@@ -105,7 +105,7 @@ def install(home, cache):
         if app["kind"] != "appimage":
             raise ValueError("Unknown release format: " + app["kind"])
         executable = base / app["asset"]
-        entries[str(executable)] = (artifact.read_bytes(), 0o755)
+        entries[str(executable)] = (VerifiedFile(artifact, app["sha256"]), 0o755)
         binary = Path(".local/bin") / app["binary"]
         entries[str(binary)] = (launcher(home / executable, appimage=True), 0o755)
         entries[str(Path(".local/share/applications") / app["desktop"])] = (desktop(app["title"], home / binary), 0o644)
@@ -113,7 +113,7 @@ def install(home, cache):
             entries[".local/bin/tick-and-done"] = (launcher(home / binary), 0o755)
     for source, artifact in zip(sources, artifacts[len(releases):], strict=True):
         print("Verified runtime:", source["target"], flush=True)
-        entries[source["target"]] = (artifact.read_bytes(), source["mode"])
+        entries[source["target"]] = (VerifiedFile(artifact, source["sha256"]), source["mode"])
     entries[".local/bin/workspace-restorer"] = (launcher(home / ".local/lib/workspace-restorer/workspace-restorer"), 0o755)
     changed = deploy(home, entries, "apps")
     for app, artifact in native:
@@ -146,7 +146,7 @@ def install(home, cache):
                 binaries = ("spotify-tui", "spotify-tui-playback")
                 installed = all((home / ".local/bin" / b).is_symlink() and
                                 (home / ".local/bin" / b).exists() and
-                                digest((home / ".local/bin" / b).read_bytes()) == digest((directory / b).read_bytes())
+                                file_digest(home / ".local/bin" / b) == file_digest(directory / b)
                                 for b in binaries)
                 if installed:
                     print("Spotify TUI already matches the pinned release")

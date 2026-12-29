@@ -6,12 +6,15 @@ import subprocess
 import tempfile
 
 
-def check():
+def check(saved_count):
     source = Path(__file__).resolve().parents[1] / "dots/.config/quickshell/ii/services/Notifications.qml"
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         history = root / "history.json"
-        history.write_text("[]")
+        history.write_text(json.dumps([{
+            "notificationId": i, "time": i, "body": "sample", "appName": "Test",
+            "actions": [{"identifier": "expired", "text": "Expired"}], "summary": "saved", "appIcon": "", "image": "", "urgency": "normal"
+        } for i in range(saved_count, 0, -1)]))
         services = root / "ii/services"
         services.mkdir(parents=True)
         # Replace desktop settings with fixtures, and count serialization calls.
@@ -27,7 +30,15 @@ import qs.services
 ShellRoot {
     Connections {
         target: Notifications
+        function onInitDone() {
+            if (Notifications.list.some(item => item.actions.length || item.isTransient))
+                throw Error("Restored notification still has active controls");
+        }
         function onNotify(item) {
+            if (item.summary === "keep" && item.actions[0]?.identifier !== "show")
+                throw Error("Missing live action");
+            const saved = Number(Quickshell.env("SAVED_COUNT"));
+            if (item.notificationId <= saved || Notifications.idOffset !== saved) throw Error("Restored ID collision");
             console.log("RECEIVED", item.summary, item.isTransient);
             if (item.summary === "temporary") Notifications.discardNotification(item.notificationId);
             if (item.summary === "remove") {
@@ -48,7 +59,7 @@ pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 gdbus wait --session --timeout 4 org.freedesktop.Notifications
 sleep .25
-notify-send -t 0 keep
+gdbus call --session -d org.freedesktop.Notifications -o /org/freedesktop/Notifications -m org.freedesktop.Notifications.Notify test 0 '' keep body "['show', 'Show']" '{}' 0
 notify-send -t 0 --transient temporary
 notify-send -t 0 --transient mixed
 notify-send -t 0 remove
@@ -56,14 +67,18 @@ wait "$pid"
 trap - EXIT
 """
         result = subprocess.run(["dbus-run-session", "sh", "-c", script, "test", str(services.parent)],
-                                capture_output=True, text=True, timeout=12, env={"HOME": temp, "XDG_RUNTIME_DIR": temp,
+                                capture_output=True, text=True, timeout=12, env={"HOME": temp, "SAVED_COUNT": str(saved_count), "XDG_RUNTIME_DIR": temp,
                                      "PATH": os.environ["PATH"], "QT_QPA_PLATFORM": "offscreen"})
         logs = result.stdout + result.stderr
-        assert result.returncode == 0 and "Error:" not in logs and logs.count("RECEIVED") == 4, logs[:1800]
+        assert result.returncode == 0 and "Error:" not in logs and "Unable to assign" not in logs and logs.count("RECEIVED") == 4, logs[:1800]
+        assert logs.count("[Notifications] File loaded") == 1, logs
         assert [row["summary"] for row in json.loads(history.read_text())] == ["keep"], logs
+        persisted = json.loads(history.read_text())[0]
+        assert persisted["actions"] == [{"identifier": "show", "text": "Show"}], logs
         assert logs.count("SAVE_HISTORY") == 3, logs
-        print("PASS: four notifications, two dismissals, three persistent history writes")
+        print("PASS", saved_count, "restored, four incoming, three history writes")
 
 
 if __name__ == "__main__":
-    check()
+    check(0)
+    check(50)

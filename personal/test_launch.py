@@ -1,4 +1,6 @@
 """Test launchers and fresh installs without starting services or a desktop."""
+import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -33,6 +35,26 @@ class LaunchTests(unittest.TestCase):
         data = apps.desktop("Spotify TUI", "/test path/player", spotify=True).decode()
         self.assertIn('Exec="/test path/player" open\n', data)
         self.assertIn("StartupWMClass=spotify-tui", data)
+
+    def test_network_phase_only_passes_verified_bytes(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(install, "run") as run:
+            root = Path(directory)
+            (root / "personal").mkdir()
+            target = root / install.NETWORK_HELPER
+            target.parent.mkdir(parents=True)
+            script = b"fixture"
+            (root / "personal/sources.lock.json").write_text(json.dumps([
+                {"target": install.NETWORK_HELPER, "sha256": hashlib.sha256(script).hexdigest()}
+            ]))
+            with patch.object(install, "ROOT", root):
+                target.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    install.install_network(root)
+                run.assert_not_called()
+                target.write_bytes(script)
+                install.install_network(root)
+                run.assert_called_once()
+                self.assertEqual(run.call_args.kwargs["input"], script)
 
     def test_failed_download_never_deploys(self):
         with tempfile.TemporaryDirectory() as directory:

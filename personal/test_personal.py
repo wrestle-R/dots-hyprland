@@ -59,6 +59,48 @@ class TransactionTests(unittest.TestCase):
         self.assertFalse((self.home / "two").exists())
         self.assertEqual(record.read_bytes(), before)
 
+    def test_streamed_upgrade_checks_cache_and_rolls_back_prior_writes(self):
+        artifact = self.home / "asset"
+        artifact.write_bytes(b"previous")
+        payload = common.VerifiedFile(artifact, common.digest(b"previous"))
+        entries = {"bin/tool": (payload, 0o755)}
+        self.assertEqual(self.deploy(entries), 1)
+        self.assertEqual(self.deploy(entries), 0)
+        target = self.home / "bin/tool"
+        target.chmod(0o644)
+        self.assertEqual(self.deploy(entries), 1)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o755)
+        record = self.home / ".local/state/personal-desktop/test.json"
+        self.assertEqual(json.loads(record.read_text()), {"bin/tool": {"sha256": payload.sha256, "mode": 0o755}})
+        before = record.read_bytes()
+        artifact.write_bytes(b"upgrade")
+        updated = common.VerifiedFile(artifact, common.digest(b"upgrade"))
+        with self.assertRaisesRegex(ValueError, "changed during installation"):
+            self.deploy({"bin/tool": (updated, 0o755), "bin/other": (payload, 0o755)})
+        self.assertEqual(target.read_bytes(), b"previous")
+        self.assertFalse((self.home / "bin/other").exists())
+        self.assertEqual(record.read_bytes(), before)
+        target.write_bytes(b"stranger")
+        with self.assertRaisesRegex(ValueError, "Personal file differs"):
+            self.deploy(entries)
+        self.assertEqual(target.read_bytes(), b"stranger")
+
+    def test_staging_leaves_no_snapshots_in_user_home(self):
+        temp_home = self.home / "fake"
+        temp_home.mkdir()
+        with patch.dict(os.environ, HOME=str(temp_home), XDG_STATE_HOME=str(temp_home / "state")):
+            config.stage(self.home / "stage")
+        self.assertEqual(list(temp_home.iterdir()), [])
+
+    def test_layer_checks_preserve_failure_and_reporting_order(self):
+        def mock_check(source, target, layer, action, env):
+            code = int(layer == "settings")
+            return subprocess.CompletedProcess([], code, "Compatible: 0 " + layer, "")
+        with patch.object(config, "run_layer", mock_check):
+            results = config.check_layers(self.home, self.home)
+        self.assertEqual(tuple(layer for layer, _ in results), config.LAYERS)
+        self.assertEqual([name for name, result in results if not config.layer_installed(result)], ["settings"])
+
     def test_external_symlink_cannot_redirect_writes(self):
         with tempfile.TemporaryDirectory() as other:
             (self.home / "escape").symlink_to(other)

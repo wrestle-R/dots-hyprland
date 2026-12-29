@@ -4,6 +4,8 @@ import Quickshell
 import Quickshell.Io
 import qs
 import qs.services
+import qs.modules.waffle.startMenu
+import qs.modules.waffle.startMenu.searchPage
 import qs.modules.common
 import qs.modules.ii.overview
 import qs.modules.ii.sidebarLeft
@@ -43,6 +45,12 @@ ShellRoot {
         SearchWidget { id: search }
         HyprTrackSummary { id: summary; width: 380; active: false }
     }
+    StartMenuContext { id: menu }
+    Loader {
+        id: waffle
+        active: false
+        sourceComponent: SearchResults { width: 900; height: 600; context: menu }
+    }
     Component.onCompleted: {
         GlobalStates.overviewOpen = true;
         Config.blockWrites = true;
@@ -72,13 +80,23 @@ ShellRoot {
                 if (Config.options.panelFamily === "ii")
                     root.check(LauncherSearch.appRows.size < 80, "Built every app row");
                 else
-                    root.check(rows.every(row => typeof row.type === "string"), "Waffle categories");
+                    root.check(rows.every(row => typeof LauncherSearch.resultType(row) === "string") && LauncherSearch.appRows.size < 80, "Waffle categories");
+                if (Config.options.panelFamily === "waffle") {
+                    waffle.active = true;
+                    const list = waffle.item.testList;
+                    root.check(list.model.filter(r => r.type === Translation.tr("App")).length === 4, "App section limit");
+                    menu.setCurrentIndex(999);
+                }
                 const last = rows.findIndex(row => row.id === "fixture-79");
                 root.check(last >= 0, "Missing app");
                 view.currentIndex = last;
                 view.positionViewAtIndex(last, ListView.Contain);
                 break;
             case 3:
+                if (waffle.active) {
+                    root.check(menu.currentIndex === waffle.item.testList.count - 1, "Waffle navigation exceeded visible rows");
+                    waffle.active = false;
+                }
                 const row = view.currentItem.entry;
                 root.check(row.id === "fixture-79" && row.actions[0].name === "New" &&
                            typeof row.actions[0].execute === "function", "Scroll and actions " + row.id);
@@ -115,6 +133,20 @@ ShellRoot {
             case 6:
                 root.check(!LauncherSearch.results.some(app => app.id === "new") &&
                            !search.testDrawer.catalog.some(app => app.id === "new"), "Removed application retained");
+                const hits = [];
+                const prefix = Config.options.search.prefix.action;
+                LauncherSearch.allActions = [{action:"fixture", execute:arg => hits.push("old:" + arg)}];
+                search.setSearchingText(prefix + "fixture one");
+                const old = LauncherSearch.results.find(r => r.type === Translation.tr("Action"));
+                for (let i = 0; i < 150; ++i) {
+                    search.setSearchingText(prefix + "fixture " + i);
+                    root.check(LauncherSearch.results.includes(old), "Recreated action");
+                }
+                old.execute();
+                LauncherSearch.allActions = [{action:"fixture", execute:arg => hits.push("new:" + arg)}];
+                old.execute();
+                LauncherSearch.results.find(r => r.type === Translation.tr("Action")).execute();
+                root.check(hits.join("|") === "old:149|new:149", "Stale callback " + hits);
                 console.log("LAUNCHER_OK");
                 Qt.quit();
             }

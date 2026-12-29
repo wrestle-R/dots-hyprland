@@ -42,6 +42,21 @@ ShellRoot {
                     break;
                 case 5:
                     root.check(!Network.wifiScanning && Network.networkStrength===0 && Network.wifiNetworks.length===0,"Empty scan did not clear");
+                    const escaped = "yes:82:5250:lab\\:office\\\\guest:aa\\:bb:WPA2\n";
+                    Network.applyNetworks(escaped);
+                    root.check(Network.active.ssid === "lab:office\\guest" && Network.active.bssid === "aa:bb", "Escapes");
+                    const original = Network.active;
+                    original.askingPassword = true;
+                    Network.applyNetworks(escaped);
+                    root.check(original === Network.active && original.askingPassword, "Repeated scan");
+                    Network.applyNetworks("");
+                    root.check(!Network.wifiNetworks.length && Network.networkStrength === 0, "Cleared scan");
+                    Network.applyDeviceStatus(["wifi:connected", "wifi:unavailable", "ethernet:connected"], "limited");
+                    root.check(Network.ethernet && !Network.wifi && Network.wifiStatus === "limited", "Limited connectivity");
+                    Network.applyDeviceStatus(["wifi:connected", "wifi:disconnected"], "full");
+                    root.check(Network.wifi && Network.wifiStatus === "connected", "Second adapter");
+                    Network.applyDeviceStatus(["wifi:unavailable"], "none");
+                    root.check(!Network.wifi && Network.wifiStatus === "disabled", "Disabled adapter");
                     console.log("EMPTY_OK");
                     Qt.quit();
             }
