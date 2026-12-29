@@ -229,7 +229,8 @@ Singleton {
      * @returns { string }
      */
     function escapeHtml(str) {
-        if (typeof str !== 'string')
+        // Highlighting calls this for individual letters as well as whole labels.
+        if (typeof str !== 'string' || !/[&<>"']/.test(str))
             return str;
         return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
