@@ -17,7 +17,11 @@ Scope {
     property bool visible: false
     readonly property MprisPlayer activePlayer: MprisController.activePlayer
     readonly property var realPlayers: MprisController.players
-    readonly property var meaningfulPlayers: GlobalStates.mediaControlsOpen ? filterDuplicatePlayers(realPlayers) : []
+    readonly property bool showPanel: GlobalStates.mediaControlsOpen && !GlobalStates.screenLocked
+    // Position updates only affect players with matching titles. Keep title
+    // normalization and grouping independent of the playback clock.
+    readonly property var tracks: showPanel ? indexTracks(realPlayers) : []
+    readonly property var meaningfulPlayers: filterDuplicatePlayers(tracks)
     readonly property real osdWidth: Appearance.sizes.osdWidth
     readonly property real widgetWidth: Appearance.sizes.mediaControlsWidth
     readonly property real widgetHeight: Appearance.sizes.mediaControlsHeight
@@ -38,36 +42,35 @@ Scope {
         visualizerPoints = points;
     }
 
-    function filterDuplicatePlayers(players) {
-        // Empty remote players are not media cards. In particular, an idle
-        // KDE Connect proxy must not hide a local player with real metadata.
-        players = players.filter(player => player.trackTitle && player.trackTitle.trim().length > 0);
-        let filtered = [];
-        let used = new Set();
+    function indexTracks(players) {
+        const groups = new Map();
+        const tracks = [];
+        for (const player of players) {
+            const title = player?.trackTitle?.trim().toLowerCase();
+            if (!title) continue;
+            if (!groups.has(title)) groups.set(title, []);
+            const group = groups.get(title);
+            tracks.push({ player, group, offset: group.length });
+            group.push(player);
+        }
+        return tracks;
+    }
 
-        for (let i = 0; i < players.length; ++i) {
-            if (used.has(i))
-                continue;
-            let p1 = players[i];
-            let group = [i];
-
-            // Match the same track, with absolute playback-time differences.
-            for (let j = i + 1; j < players.length; ++j) {
-                let p2 = players[j];
-                if (p1.trackTitle.trim().toLowerCase() === p2.trackTitle.trim().toLowerCase()
-                    && Math.abs(p1.position - p2.position) <= 2
-                    && Math.abs(p1.length - p2.length) <= 2) {
-                    group.push(j);
+    function filterDuplicatePlayers(tracks) {
+        const filtered = [];
+        const used = new Set();
+        for (const {player, group, offset} of tracks) {
+            if (used.has(player)) continue;
+            let chosen = player;
+            for (let i = offset + 1; i < group.length; ++i) {
+                const other = group[i];
+                if (Math.abs(player.position - other.position) <= 2 &&
+                    Math.abs(player.length - other.length) <= 2) {
+                    used.add(other);
+                    if (!chosen.trackArtUrl && other.trackArtUrl) chosen = other;
                 }
             }
-
-            // Pick the one with non-empty trackArtUrl, or fallback to the first
-            let chosenIdx = group.find(idx => players[idx].trackArtUrl && players[idx].trackArtUrl.length > 0);
-            if (chosenIdx === undefined)
-                chosenIdx = group[0];
-
-            filtered.push(players[chosenIdx]);
-            group.forEach(idx => used.add(idx));
+            filtered.push(chosen);
         }
         return filtered;
     }
@@ -91,7 +94,7 @@ Scope {
 
     Loader {
         id: mediaControlsLoader
-        active: GlobalStates.mediaControlsOpen
+        active: root.showPanel
         onActiveChanged: {
             if (!mediaControlsLoader.active && root.realPlayers.length === 0) {
                 GlobalStates.mediaControlsOpen = false;

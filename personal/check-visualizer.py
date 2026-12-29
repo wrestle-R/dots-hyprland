@@ -14,11 +14,55 @@ def section(name, start, end):
 code = """import QtQuick
 Item {
     id: root
+    property bool screenLocked: false
+    property bool mediaControlsOpen: true
+    component Player: QtObject {
+        property string trackTitle: " radio "
+        property string trackArtUrl: ""
+        property real position: 5
+        property real length: 180
+    }
+    Player { id: radio }
+    Player { id: app; trackTitle: "Other" }
+    Player { id: proxy; trackTitle: "RADIO"; trackArtUrl: "art" }
+    Player { id: empty; trackTitle: "  " }
+    property var realPlayers: [empty,radio,app,proxy]
 """
-code += section("ii/mediaControls/MediaControls.qml", "    property var visualizerPoints", "    function filterDuplicate")
+code += section("ii/mediaControls/MediaControls.qml", "    readonly property bool showPanel", "    readonly property real osdWidth").replace("GlobalStates.", "root.")
+code += section("ii/mediaControls/MediaControls.qml", "    property var visualizerPoints", "    Process {")
 code += section("common/widgets/WaveVisualizer.qml", "    function trace(", "    anchors.fill")
 code += """
     Component.onCompleted: {
+        function expect(players) {
+            if (meaningfulPlayers.length !== players.length || players.some((p,i)=>p!==meaningfulPlayers[i]))
+                throw Error("changed player grouping")
+        }
+        expect([proxy, app])
+        const index = tracks
+        for (let i=0; i<200; ++i) {
+            proxy.position = 5 + i%5
+            expect(i%5 <= 2 ? [proxy,app] : [radio,app,proxy])
+            if (tracks !== index) throw Error("rebuilt title index")
+        }
+        proxy.position = 5
+        proxy.trackArtUrl = ""
+        expect([radio,app])
+        proxy.length = 183
+        expect([radio,app,proxy])
+        screenLocked = true
+        expect([])
+        proxy.length = 180
+        proxy.trackTitle = "Other"
+        screenLocked = false
+        expect([radio,app])
+        proxy.trackArtUrl = "art"
+        expect([radio,proxy])
+        mediaControlsOpen = false
+        expect([])
+        realPlayers = [proxy,empty]
+        mediaControlsOpen = true
+        expect([proxy])
+        console.log("PLAYERS_OK 200 position updates, art, duration, title, lock and reopen")
         updateVisualizer("24; 43.5;bad;99;");
         const first = visualizerPoints;
         if (JSON.stringify(first) !== "[24,43.5,99]") throw Error("invalid samples");
@@ -58,6 +102,6 @@ with tempfile.TemporaryDirectory() as directory:
     result = subprocess.run(["qml6", "-platform", "offscreen", entry], timeout=6,
                             text=True, capture_output=True, env=dict(os.environ, QT_FORCE_STDERR_LOGGING="1"))
     logs = result.stdout + result.stderr
-    if result.returncode or "VISUALIZER_OK" not in logs or "Error:" in logs:
+    if result.returncode or "PLAYERS_OK" not in logs or "VISUALIZER_OK" not in logs or "Error:" in logs:
         raise RuntimeError(logs)
     print(logs.strip())

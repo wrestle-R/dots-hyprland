@@ -10,6 +10,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
 import qs.modules.common
+import qs
 
 /**
  * A service that provides easy access to the active Mpris player.
@@ -25,9 +26,17 @@ Singleton {
 	property int progressViews: 0
 	Timer {
 		interval: Math.max(100, Config.options.resources.updateInterval)
-		running: root.progressViews > 0 && root.isPlaying
+		running: root.progressViews > 0 && root.isPlaying && !GlobalStates.screenLocked
 		repeat: true
 		onTriggered: root.activePlayer?.positionChanged()
+	}
+
+	Connections {
+		target: GlobalStates
+		function onScreenLockedChanged() {
+			if (!GlobalStates.screenLocked && root.progressViews > 0 && root.isPlaying)
+				root.activePlayer?.positionChanged()
+		}
 	}
 
 	property bool __reverse: false;

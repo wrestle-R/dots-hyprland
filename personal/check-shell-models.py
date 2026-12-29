@@ -16,6 +16,7 @@ def check():
     source = """import QtQuick
 Item {
     id: root
+    property bool screenLocked: false
     property var activePlayer: first
     property bool isPlaying: activePlayer.playing
     property var player: first
@@ -36,6 +37,7 @@ Item {
     source += part("services/BluetoothStatus.qml", "    function sortFunction", "    readonly property var groups")
     source += part("services/MprisController.qml", "property int progressViews:", "property bool __reverse")
     source += part("modules/ii/mediaControls/PlayerControl.qml", "    Timer { // Force", "    onArtFilePathChanged")
+    source = source.replace("GlobalStates", "root")
     source = source.replace("Config.options.resources.updateInterval", "100").replace("MprisController.", "root.")
     source = source.replace("root.player?.playbackState == MprisPlaybackState.Playing", "root.player.playing")
     source += """
@@ -107,6 +109,16 @@ Item {
                 break
             case 6:
                 root.assert(second.ticks > ticks && root.progressViews === 1, "visible again")
+                root.screenLocked = true
+                ticks = second.ticks
+                break
+            case 7:
+                root.assert(second.ticks === ticks, "bar ticked behind lock screen")
+                root.screenLocked = false
+                root.assert(second.ticks === ticks+1, "unlock did not refresh position")
+                break
+            case 8:
+                root.assert(second.ticks > ticks+1, "progress did not resume")
                 console.log("MODELS_OK")
                 Qt.quit()
             }
