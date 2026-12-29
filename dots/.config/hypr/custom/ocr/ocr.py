@@ -15,7 +15,7 @@ import tempfile
 import time
 
 # Bound native thread pools before importing NumPy/OpenCV/ONNX Runtime.
-for name,value in {'OMP_NUM_THREADS':'4','OPENBLAS_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1'}.items():os.environ[name]=value
+for name,value in {'OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','MKL_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1'}.items():os.environ[name]=value
 HERE=Path(__file__).resolve().parent
 DATA=Path.home()/'.local/share/rdp-screen-ocr'
 
@@ -51,7 +51,7 @@ def engine():
         'Global.return_single_char_box':False,
         'Global.log_level':'critical',
         'Global.model_root_dir':str(DATA/'models'),
-        'EngineConfig.onnxruntime.intra_op_num_threads':4,
+        'EngineConfig.onnxruntime.intra_op_num_threads':1,
         'EngineConfig.onnxruntime.inter_op_num_threads':1,
         'EngineConfig.onnxruntime.use_cuda':False,
         'EngineConfig.onnxruntime.use_dml':False,
@@ -63,20 +63,38 @@ def engine():
         'Det.mean':[0.485,0.456,0.406],'Det.std':[0.229,0.224,0.225],
         'Rec.engine_type':EngineType.ONNXRUNTIME,'Rec.ocr_version':OCRVersion.PPOCRV5,'Rec.model_type':ModelType.MOBILE,'Rec.lang_type':LangRec.EN,
         'Rec.model_path':str(DATA/'models'/manifest['recognizer']['file']),
-        'Rec.rec_batch_num':6,
+        'Rec.rec_batch_num':1,
     })
 
 
-def prepare(image):
+def prepare(image, crop=None):
     import numpy as np
     import cv2
-    array=np.asarray(image if image.mode == 'RGB' else image.convert('RGB'))
-    gray=cv2.cvtColor(array,cv2.COLOR_RGB2GRAY)
-    # Complement genuinely dark screenshots; preserve antialiasing and colours.
-    dark=float(np.median(gray))<90 and 0.002<float(np.mean(gray>160))<0.45
-    bgr=cv2.cvtColor(array,cv2.COLOR_RGB2BGR)
-    if dark:cv2.bitwise_not(bgr,dst=bgr)
-    return bgr,{'inverted_dark':dark}
+
+    x, y, width, height = crop or (0, 0, image.width, image.height)
+    if min(x, y) < 0 or min(width, height) <= 0 or x + width > image.width or y + height > image.height:
+        raise ValueError('Selected region is outside the screenshot')
+
+    # Keep only the final BGR buffer at selection size. Each tile also stays
+    # below 2**24 pixels so every float32 histogram bin is an exact count.
+    bgr = np.empty((height, width, 3), dtype=np.uint8)
+    counts = np.zeros(256, dtype=np.int64)
+    for top in range(0, height, 128):
+        bottom = min(top + 128, height)
+        for left in range(0, width, 4096):
+            right = min(left + 4096, width)
+            tile = image.crop((x + left, y + top, x + right, y + bottom))
+            rgb = np.asarray(tile if tile.mode == 'RGB' else tile.convert('RGB'))
+            cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR, dst=bgr[top:bottom, left:right])
+            gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+            counts += cv2.calcHist([gray], [0], None, [256], [0, 256]).ravel().astype(np.int64)
+
+    size = width * height
+    middle = np.searchsorted(counts.cumsum(), [(size + 1)//2, size//2 + 1])
+    dark = bool(middle.sum() < 180 and 0.002 < counts[161:].sum()/size < 0.45)
+    if dark:
+        cv2.bitwise_not(bgr, dst=bgr)
+    return bgr, {'inverted_dark': dark}
 
 
 def ink_edges(array,boxes):
@@ -99,18 +117,48 @@ def ink_edges(array,boxes):
     return edges
 
 
-def extract(path,crop=None):
+def preload(cancel=None, ready=None):
+    if ready is not None:
+        ready.wait(0.25)
+    if cancel is not None and cancel.is_set():
+        return None
+    return load_models(cancel)
+
+
+def load_models(cancel=None):
+    """Load the pinned runtime's lazy models during interactive selection."""
+    ocr = engine()
+    if cancel is not None and cancel.is_set():
+        return None
+    ocr._load_det_model()
+    if cancel is not None and cancel.is_set():
+        return None
+    ocr._load_rec_model()
+    return ocr
+
+
+def selection_request(stream):
+    # The selector sends one line over a private pipe. EOF means cancellation.
+    line = stream.readline(65536)
+    if not line:
+        return None
+    request = json.loads(line)
+    if (not isinstance(request, list) or len(request) != 5 or
+            not isinstance(request[0], str) or not request[0] or
+            any(type(value) is not int for value in request[1:])):
+        raise ValueError("Invalid region selector request")
+    return Path(request[0]), request[1:]
+
+
+def extract(path,crop=None,prepared=None):
     from PIL import Image
     from layout import reconstruct
     started=time.perf_counter()
     with Image.open(path) as image:
         if image.width*image.height>25_000_000:raise ValueError('Screenshot exceeds the 25-megapixel safety limit. Select a smaller capture.')
-        if crop:
-            x,y,w,h=crop
-            if min(x,y)<0 or min(w,h)<=0 or x+w>image.width or y+h>image.height:raise ValueError('Selected region is outside the screenshot')
-            image=image.crop((x,y,x+w,y+h))
-        array,preprocessing=prepare(image)
-    ocr=engine()
+        array,preprocessing=prepare(image, crop)
+    del image
+    ocr=prepared.result() if prepared is not None else engine()
     ready=time.perf_counter()
     result=ocr(array,use_cls=False)
     finished=time.perf_counter()
@@ -138,7 +186,7 @@ def selected_capture():
     directory=tempfile.TemporaryDirectory(prefix='screen-ocr-',dir=os.environ.get('XDG_RUNTIME_DIR'))
     try:
         image=Path(directory.name)/'capture.png'
-        subprocess.run(['grim','-g',region.stdout.strip(),str(image)],check=True,capture_output=True,timeout=10)
+        subprocess.run(['grim','-l','0','-g',region.stdout.strip(),str(image)],check=True,capture_output=True,timeout=10)
         return directory,image
     except BaseException:
         directory.cleanup();raise
@@ -148,11 +196,31 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     source=parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--image',type=Path);source.add_argument('--select',action='store_true')
+    source.add_argument('--wait-for-image', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--crop',nargs=4,type=int,metavar=('X','Y','WIDTH','HEIGHT'))
     parser.add_argument('--delete-input',action='store_true')
     output=parser.add_mutually_exclusive_group();output.add_argument('--stdout',action='store_true');output.add_argument('--json',action='store_true')
-    args=parser.parse_args();image=args.image;expected=None;temporary=None
+    args=parser.parse_args()
     try:
+        os.nice(5)
+    except OSError:
+        pass  # Scheduling hints are optional.
+    image=args.image;expected=None;temporary=None
+    pool = prepared = cancel = None
+    try:
+        if args.wait_for_image or args.select:
+            from concurrent.futures import ThreadPoolExecutor
+            pool = ThreadPoolExecutor(max_workers=1)
+            from threading import Event
+            cancel = Event()
+            ready = Event()
+            prepared = pool.submit(preload, cancel, ready)
+        if args.wait_for_image:
+            request = selection_request(sys.stdin)
+            if request is None:
+                return 0
+            image, args.crop = request
+            ready.set()
         if image is not None:expected=identity(image)
         lockdir=Path(os.environ.get('XDG_RUNTIME_DIR',tempfile.gettempdir()))
         with (lockdir/f'rdp-screen-ocr-{os.getuid()}.lock').open('a') as guard:
@@ -162,7 +230,8 @@ def main():
                 capture=selected_capture()
                 if capture is None:return 0
                 temporary,image=capture
-            result=extract(image,args.crop)
+                ready.set()
+            result=extract(image,args.crop,prepared)
             if args.json:print(json.dumps(result,ensure_ascii=False));return 0
             if not result['text'].strip():raise RuntimeError('No readable English text found. Clipboard was left unchanged.')
             if args.stdout:sys.stdout.write(result['text']);return 0
@@ -174,7 +243,11 @@ def main():
         else:notify('OCR failed',str(exc))
         return 1
     finally:
-        if args.delete_input and args.image is not None:clean_input(args.image,expected)
+        if args.delete_input and image is not None:clean_input(image,expected)
+        if cancel is not None:
+            cancel.set()
+            ready.set()
+        if pool is not None:pool.shutdown(wait=True, cancel_futures=True)
         if temporary is not None:temporary.cleanup()
 
 if __name__=='__main__':

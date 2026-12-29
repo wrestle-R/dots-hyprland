@@ -14,6 +14,10 @@ Item {
     property var bindings: []
     property var entries: []
     property var applications: []
+    property bool appsLoaded: false
+    function loadApplications() {
+        if (editing && kind.currentIndex === 0 && !appsLoaded) request("apps");
+    }
     property string message: ""
     property bool failed: false
     property bool editing: false
@@ -45,6 +49,7 @@ Item {
         appSearch.text = "";
         appChoice.currentIndex = entry && entry.kind === "app" ? shownApps.findIndex(a => a.id === entry.target) + 1 : 0;
         editing = true;
+        loadApplications();
         Qt.callLater(() => nameField.forceActiveFocus());
     }
 
@@ -75,7 +80,13 @@ Item {
                     } else if (root.action === "list") {
                         root.bindings = data.bindings;
                         root.entries = data.entries;
+                        root.appsLoaded = false;
+                        if (root.editing) Qt.callLater(root.loadApplications);
+                    } else if (root.action === "apps") {
                         root.applications = data.apps;
+                        root.appsLoaded = true;
+                        const entry = root.originalEntry;
+                        appChoice.currentIndex = entry?.kind === "app" ? root.shownApps.findIndex(a => a.id === entry.target) + 1 : 0;
                     } else if (root.action === "new-script") {
                         root.newScriptPath = data.path;
                         targetField.text = data.path;
@@ -167,7 +178,7 @@ Item {
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    StyledComboBox { id: kind; buttonIcon: "category"; Layout.preferredWidth: 140; Layout.fillWidth: false; model: ["App", "Command", "Script"] }
+                    StyledComboBox { id: kind; onActivated: root.loadApplications(); buttonIcon: "category"; Layout.preferredWidth: 140; Layout.fillWidth: false; model: ["App", "Command", "Script"] }
                     MaterialTextField {
                         id: appSearch
                         visible: kind.currentIndex === 0

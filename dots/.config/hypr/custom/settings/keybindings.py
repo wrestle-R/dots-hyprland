@@ -5,6 +5,7 @@ import argparse
 import ctypes
 import ctypes.util
 import fcntl
+from functools import cache
 import json
 import os
 from pathlib import Path
@@ -43,6 +44,14 @@ def lua_string(value):
     return '"' + ''.join('\\' + c if c in '\\"' else f'\\{ord(c):03d}' if ord(c) < 32 or ord(c) == 127 else c for c in value) + '"'
 
 
+@cache
+def keysym_library():
+    xkb = ctypes.CDLL(ctypes.util.find_library('xkbcommon') or 'libxkbcommon.so.0')
+    xkb.xkb_keysym_from_name.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    xkb.xkb_keysym_from_name.restype = ctypes.c_uint32
+    return xkb
+
+
 def normalize(chord):
     parts = [p.strip() for p in chord.split('+')]
     aliases = {'CONTROL': 'CTRL', 'WIN': 'SUPER', 'META': 'SUPER'}
@@ -53,9 +62,7 @@ def normalize(chord):
     if not re.fullmatch(r'(mouse:[1-9][0-9]*|mouse_(up|down|left|right)|code:[1-9][0-9]*|[A-Za-z0-9_]+)', key):
         raise ValueError('Use a key name such as K, Return, Space, F9 or mouse:275.')
     if not key.startswith(('mouse:', 'mouse_', 'code:')):
-        xkb = ctypes.CDLL(ctypes.util.find_library('xkbcommon') or 'libxkbcommon.so.0')
-        xkb.xkb_keysym_from_name.argtypes = [ctypes.c_char_p, ctypes.c_int]
-        xkb.xkb_keysym_from_name.restype = ctypes.c_uint32
+        xkb = keysym_library()
         if not xkb.xkb_keysym_from_name(key.encode(), 1):
             raise ValueError(f'Unknown key name: {key}')
     ordered = [m for m in MODS if m in modifiers]
@@ -126,17 +133,21 @@ def owned(bind, entry):
 
 def state():
     entries, _ = read_entries()
+    by_chord = {}
+    for entry in entries:
+        _, mask, key = normalize(entry['chord'])
+        by_chord.setdefault((mask, key, LABEL + entry['name']), entry)
     rows = []
     for bind in active_binds():
         mask, key = identity(bind)
         modifiers = [name for name, bit in [('SHIFT', 1), ('CAPS', 2), ('CTRL', 4), ('ALT', 8), ('MOD2', 16), ('MOD3', 32), ('SUPER', 64), ('MOD5', 128)] if mask & bit]
-        entry = next((e for e in entries if owned(bind, e)), None)
+        entry = None if bind.get('submap') else by_chord.get((mask, key, bind.get('description')))
         flags = [name for name in ['release', 'repeat', 'mouse', 'locked', 'longPress', 'non_consuming'] if bind.get(name)]
         rows.append({'chord': ' + '.join([*modifiers, f"code:{bind['keycode']}" if bind.get('keycode') else (bind.get('key') or 'Key not reported')]),
                      'name': bind.get('description') or ('Lua action (no description)' if bind.get('dispatcher') == '__lua' else bind.get('dispatcher', 'Shortcut')),
                      'detail': ('Lua callback' if bind.get('dispatcher') == '__lua' else bind.get('dispatcher', '') + ' ' + bind.get('arg', '')),
                      'submap': bind.get('submap', ''), 'flags': ', '.join(flags), 'entry': entry})
-    return {'entries': entries, 'bindings': sorted(rows, key=lambda b: (b['chord'].casefold(), b['name'])), 'apps': apps()}
+    return {'entries': entries, 'bindings': sorted(rows, key=lambda b: (b['chord'].casefold(), b['name']))}
 
 
 def atomic(path, data, mode=0o600):
@@ -260,7 +271,7 @@ def edit_script(request):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['list', 'save', 'delete', 'new-script', 'edit-script'])
+    parser.add_argument('action', choices=['list', 'apps', 'save', 'delete', 'new-script', 'edit-script'])
     parser.add_argument('request', nargs='?', default='{}')
     args = parser.parse_args()
     try:
@@ -269,7 +280,7 @@ def main():
         with (lockroot / 'lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             request = json.loads(args.request)
-            result = (state() if args.action == 'list' else new_script(request) if args.action == 'new-script'
+            result = ({'apps': apps()} if args.action == 'apps' else state() if args.action == 'list' else new_script(request) if args.action == 'new-script'
                       else edit_script(request) if args.action == 'edit-script' else change(args.action, request))
         print(json.dumps({'ok': True, **result}, ensure_ascii=False))
     except (ValueError, KeyError, TypeError, IndexError, OSError, subprocess.SubprocessError) as error:

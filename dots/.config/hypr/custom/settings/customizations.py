@@ -129,6 +129,11 @@ def install(config_root, backup_root):
         print("Settings integration already installed; no changes needed.")
         return
     saved = backup(config_root, backup_root)
+    apply_changes(changes)
+    print(f"Installed settings integration ({len(changes)} files). Previous configs: {saved}")
+
+
+def apply_changes(changes):
     # A snapshot can take time; refuse to overwrite edits made while it was being copied.
     for path, old, _ in changes:
         current = path.read_bytes() if path.exists() else None
@@ -147,7 +152,6 @@ def install(config_root, backup_root):
             else:
                 write_atomic(path, old, mode)
         raise
-    print(f"Installed settings integration ({len(changes)} files). Previous configs: {saved}")
 
 
 def restore(config_root, backup_root, source):
