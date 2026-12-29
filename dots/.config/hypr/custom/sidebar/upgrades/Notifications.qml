@@ -112,7 +112,15 @@ Singleton {
     property int unread: 0
     property var filePath: Directories.notificationsPath
     property list<Notif> list: []
-    property var popupList: list.filter((notif) => notif.popup);
+    // A batch expiry must not rescan history and regroup the remaining
+    // popups on every individual flag change.
+    property bool expiringPopups: false
+    readonly property var noPopups: []
+    readonly property var popupList: {
+        if (expiringPopups) return noPopups;
+        const visible = list.filter(notif => notif.popup);
+        return visible.length ? visible : noPopups;
+    }
     property bool popupInhibited: (GlobalStates?.sidebarRightOpen ?? false) || silent
     Component {
         id: notifComponent
@@ -282,13 +290,19 @@ Singleton {
     }
 
     function timeoutAll() {
-        root.popupList.forEach((notif) => {
-            root.timeout(notif.notificationId);
-        })
-        root.popupList.forEach((notif) => {
-            if (!notif.isTransient) notif.cancelTimer();
-            notif.popup = false;
-        });
+        const active = root.popupList;
+        if (!active.length || root.expiringPopups) return;
+        for (const notif of active) root.timeout(notif.notificationId);
+        root.expiringPopups = true;
+        try {
+            for (const notif of active) {
+                // Transient notifications still need their removal timer.
+                if (!notif.isTransient) notif.cancelTimer();
+                notif.popup = false;
+            }
+        } finally {
+            root.expiringPopups = false;
+        }
     }
 
     function attemptInvokeAction(id, notifIdentifier) {
