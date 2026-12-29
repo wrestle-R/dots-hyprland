@@ -38,11 +38,13 @@ The installer preflights every file before writing, installs assets before consu
 hyprctl reload config-only
 hyprctl configerrors
 # Restart the existing hypridle process after replacing its config.
-# Restart QuickShell using the same environment as the current desktop:
-env XDG_CONFIG_HOME="$HOME/.config" qs -p "$HOME/.config/quickshell/ii"
+# Only if ii is missing, start it in Hyprland's session.
+hyprctl dispatch 'hl.dsp.exec_cmd("env MALLOC_CONF=thp:never,narenas:4,dirty_decay_ms:2000 qs -n -c ii")'
 ```
 
-Do not start a second main shell while one is running. Stop the old main instance first using `qs -p "$HOME/.config/quickshell/ii" kill`; this temporarily removes the shell UI, not applications.
+Keep the main shell in the Hyprland session. A detached process can still die when a maintenance task ends. For a planned restart, save drafts and use the desktop's restart shortcut while unlocked.
+
+The lock helper checks both the compositor and the native lock. It uses `pidwait` to wait for the shell to exit without polling. If the desktop is still locked at that point it attempts recovery once. The helper never unlocks the session. Authentication remains local.
 
 After reviewing/testing the SDDM theme and root helper:
 
