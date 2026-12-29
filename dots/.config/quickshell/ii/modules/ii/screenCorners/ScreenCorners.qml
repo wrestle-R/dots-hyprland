@@ -136,24 +136,6 @@ Scope {
         }
     }
 
-    // Single pass across all workspaces instead of nested filters per monitor.
-    readonly property var fullscreenMonitors: {
-        const map = Object.create(null);
-        const list = Hyprland.workspaces.values;
-        for (let i = 0, n = list.length; i < n; ++i) {
-            const ws = list[i];
-            if (!ws.active || !ws.monitor) continue;
-            const tops = ws.toplevels.values;
-            for (let j = 0, m = tops.length; j < m; ++j) {
-                if (tops[j].wayland?.fullscreen) {
-                    map[ws.monitor.name] = true;
-                    break;
-                }
-            }
-        }
-        return map;
-    }
-
     Variants {
         model: Quickshell.screens
 
@@ -163,7 +145,7 @@ Scope {
             property HyprlandMonitor monitor: Hyprland.monitorFor(modelData)
 
             // Hide when fullscreen
-            property bool fullscreen: !!(monitor && screenCorners.fullscreenMonitors[monitor.name])
+            property bool fullscreen: !!(monitor && HyprlandData.fullscreenMonitors[monitor.name])
 
             CornerPanelWindow {
                 screen: modelData

@@ -36,6 +36,24 @@ Singleton {
     }
     property var layers: ({})
 
+    // Single pass across all workspaces instead of nested filters per monitor.
+    readonly property var fullscreenMonitors: {
+        const map = Object.create(null);
+        const list = Hyprland.workspaces.values;
+        for (let i = 0, n = list.length; i < n; ++i) {
+            const ws = list[i];
+            if (!ws.active || !ws.monitor) continue;
+            const tops = ws.toplevels.values;
+            for (let j = 0, m = tops.length; j < m; ++j) {
+                if (tops[j].wayland?.fullscreen) {
+                    map[ws.monitor.name] = true;
+                    break;
+                }
+            }
+        }
+        return map;
+    }
+
     // Older IPC versions occasionally miss a workspace event. Reconcile when quiet.
     Timer {
         id: reconcile
@@ -48,7 +66,12 @@ Singleton {
     Connections {
         target: GlobalStates
         function onScreenLockedChanged() {
-            if (!GlobalStates.screenLocked) root.updateAll();
+            // The lock screen has no title consumers. Keep output and workspace
+            // changes live, and catch up with one complete snapshot on unlock.
+            if (GlobalStates.screenLocked) {
+                titleRefresh.stop();
+                if (root.pendingTitlesOnly) root.pending = false;
+            } else root.updateAll();
         }
     }
 
@@ -91,7 +114,9 @@ Singleton {
     }
 
     function requestRefresh(titlesOnly) {
-        if (retriedWorkspace) titlesOnly = false;
+        // A full refresh also satisfies any structural event awaiting a frame.
+        if (retriedWorkspace || refreshFrame.running) titlesOnly = false;
+        refreshFrame.stop();
         workspaceRetry.stop();
         titleRefresh.stop();
         if (reading || batch.running) {
@@ -130,7 +155,7 @@ Singleton {
     function handleEvent(name) {
         if (["openlayer", "closelayer", "screencast", "screencastv2", "activelayout", "submap", "bell", "ignoregrouplock", "lockgroups"].includes(name)) return;
         if (name === "windowtitle" || name === "windowtitlev2") {
-            if (!titleRefresh.running && !refreshFrame.running) titleRefresh.start();
+            if (!GlobalStates.screenLocked && !titleRefresh.running && !refreshFrame.running) titleRefresh.start();
             return;
         }
         if (!refreshFrame.running) refreshFrame.start();

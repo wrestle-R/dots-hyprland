@@ -55,9 +55,7 @@ Variants {
 
         // Hide when fullscreen
         visible: GlobalStates.screenLocked || !Config.options.background.hideWhenFullscreen ||
-            !Hyprland.workspaces.values.some(workspace => workspace.active &&
-                workspace.monitor?.name === monitor?.name &&
-                workspace.toplevels.values.some(window => window.wayland?.fullscreen))
+            !HyprlandData.fullscreenMonitors[monitor?.name]
 
         // Workspaces
         property HyprlandMonitor monitor: Hyprland.monitorFor(modelData)
@@ -68,10 +66,10 @@ Variants {
         readonly property bool wallpaperIsVideo: root.video
         readonly property string wallpaperPath: root.imagePath
         property bool wallpaperSafetyTriggered: {
-            const enabled = Config.options.workSafety.enable.wallpaper;
-            const sensitiveWallpaper = (CF.StringUtils.stringListContainsSubstring(wallpaperPath.toLowerCase(), Config.options.workSafety.triggerCondition.fileKeywords));
-            const sensitiveNetwork = (CF.StringUtils.stringListContainsSubstring(Network.networkName.toLowerCase(), Config.options.workSafety.triggerCondition.networkNameKeywords));
-            return enabled && sensitiveWallpaper && sensitiveNetwork;
+            const safety = Config.options.workSafety;
+            return safety.enable.wallpaper &&
+                CF.StringUtils.stringListContainsSubstring(wallpaperPath.toLowerCase(), safety.triggerCondition.fileKeywords) &&
+                CF.StringUtils.stringListContainsSubstring(Network.networkName.toLowerCase(), safety.triggerCondition.networkNameKeywords);
         }
         readonly property real parallaxRation: Config.options.background.parallax.workspaceZoom
         readonly property real minSuitableScale: Math.max(modelData.width / wallpaperWidth, modelData.height / wallpaperHeight)

@@ -55,7 +55,8 @@ def exercise(mode):
             with subprocess.Popen(["qs", "-p", str(services.parent)], env=env,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
                 try:
-                    sequences = {"overlap": ("one", "empty", "two"), "empty": ("one", "empty", "two"), "split": ("one", "two"), "missing": (),
+                    sequences = {"lock": ("one", "two"), "frame": ("one", "two"),
+                                 "overlap": ("one", "empty", "two"), "empty": ("one", "empty", "two"), "split": ("one", "two"), "missing": (),
                                  "titles": ("one", "two", "three"), "title-error": ("one", "two")}
                     for title in sequences.get(mode, ("never",)):
                         connection, _ = server.accept()
@@ -83,7 +84,7 @@ def exercise(mode):
                         process.kill()
         assert "WORKSPACES_OK" in logs and "Error:" not in logs, logs[-1200:]
         calls = root / "calls"
-        if mode in ("split", "titles", "empty", "overlap"):
+        if mode in ("split", "titles", "empty", "overlap", "lock", "frame"):
             assert not calls.exists()
         else:
             assert calls.read_text().splitlines() == ["--batch " + QUERY]
@@ -91,5 +92,5 @@ def exercise(mode):
 
 
 if __name__ == "__main__":
-    for case in ("overlap", "empty", "split", "broken", "timeout", "missing", "titles", "title-error"):
+    for case in ("lock", "frame", "overlap", "empty", "split", "broken", "timeout", "missing", "titles", "title-error"):
         exercise(case)

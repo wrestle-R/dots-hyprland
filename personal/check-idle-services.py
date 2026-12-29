@@ -27,12 +27,12 @@ QtObject {
         data = data.replace("id: root", "id: root\n    property int calls: 0", 1)
         data = data.replace("function sample() {", "function sample() { root.calls++;")
         data = data.replace("function updateAll() {", "function updateAll() { root.calls++; return;")
+        data = data.replace("Hyprland.workspaces.values", "root.spaces").replace(
+            "readonly property var fullscreenMonitors", "property var spaces: []\n    readonly property var fullscreenMonitors")
         data = data.replace("interval: 15000", "interval: 100")
         data = data.replace("fileUptime.reload()", "{ root.calls++; fileUptime.reload() }")
         data = data.replace("interval: 60000", "interval: 100").replace("Math.max(1000, (60 - uptimeSeconds % 60) * 1000)", "100")
         (shell / f"services/{name}.qml").write_text(data)
-    corners = (source / "modules/ii/screenCorners/ScreenCorners.qml").read_text()
-    corners = corners[corners.index("    readonly property var fullscreenMonitors"):corners.index("    Variants {")]
     popup = (source / "modules/ii/bar/ClockWidgetPopup.qml").read_text()
     popup = popup[popup.index("    property bool counted"):popup.index("    property string formattedDate")]
     (shell / "shell.qml").write_text("""import QtQuick
@@ -47,8 +47,6 @@ ShellRoot {
     }
     Popup { id: a }
     Popup { id: b }
-    property var spaces: []
-""" + corners.replace("Hyprland.workspaces.values", "test.spaces") + """
     function check(ok, why) { if (!ok) throw Error(why) }
     property int n: 0
     property int cpu: 0
@@ -60,8 +58,8 @@ ShellRoot {
             const list = []
             for (let i=0; i<4; i++) list.push({monitor:{name:"m"+(i%2)}, active:!!(mask & (1<<i)),
                 toplevels:{values:[{wayland:null},{wayland:{fullscreen:!!(mask & (16<<i))}}]}})
-            test.spaces = list
-            for (const name of ["m0","m1"]) check(!!fullscreenMonitors[name] === list.some(
+            HyprlandData.spaces = list
+            for (const name of ["m0","m1"]) check(!!HyprlandData.fullscreenMonitors[name] === list.some(
                 w => w.monitor.name === name && w.active && w.toplevels.values.some(t => t.wayland?.fullscreen)), "fullscreen")
         }
     }

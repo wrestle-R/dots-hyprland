@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import qs
 import qs.services
 
 ShellRoot {
@@ -7,6 +8,8 @@ ShellRoot {
     property int changes: 0
     readonly property string mode: Quickshell.env("MODE")
     readonly property var expected: ({
+        lock: ["one ■", "two ■"],
+        frame: ["one ■", "two ■"],
         overlap: ["one ■", "two ■"],
         empty: ["one ■", "two ■"],
         split: ["one ■", "two ■"],
@@ -48,6 +51,16 @@ ShellRoot {
             HyprlandData.updateAll();
             if (mode === "overlap") HyprlandData.requestRefresh(true);
         }
+        if (mode === "lock" && changes === 1) {
+            HyprlandData.handleEvent("windowtitle");
+            GlobalStates.screenLocked = true;
+            for (let i = 0; i < 200; ++i) HyprlandData.handleEvent("windowtitlev2");
+            unlock.start();
+        }
+        if (mode === "frame" && changes === 1) {
+            HyprlandData.handleEvent("movewindow");
+            HyprlandData.requestRefresh(true);
+        }
         if (mode.startsWith("title") && changes === 1) {
             for (let i = 0; i < 20; ++i) {
                 HyprlandData.handleEvent("windowtitle");
@@ -58,10 +71,18 @@ ShellRoot {
     }
 
     Timer {
+        id: unlock
+        interval: 300
+        onTriggered: {
+            if (root.changes !== 1 || HyprlandData.reading) throw Error("Title request while locked");
+            GlobalStates.screenLocked = false;
+        }
+    }
+    Timer {
         id: settle
         interval: 300
         onTriggered: {
-            if (root.changes !== root.expected.length) throw Error("Unexpected refresh count");
+            if (HyprlandData.reading || root.changes !== root.expected.length) throw Error("Unexpected refresh count");
             const last = HyprlandData.lastWorkspaceByMonitor;
             if (last[4] !== 12 || last[2] !== 9) throw Error("Wrong monitor limit");
             const before = HyprlandData.windowList;
