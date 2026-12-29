@@ -3,7 +3,6 @@
 import argparse
 import cv2
 import json
-import numpy as np
 import sys
 
 DEFAULT_IMAGE_PATH = '/tmp/quickshell/media/screenshot/image'
@@ -23,22 +22,43 @@ def iou(boxA, boxB):
     return iou
 
 def non_max_suppression(regions, iou_threshold=0.7):
-    # Sort by area (largest first)
-    regions = sorted(regions, key=lambda r: r['width'] * r['height'], reverse=True)
+    # A smaller box can cover at most its own area. Walk the retained
+    # boxes from smallest to largest and stop once even that cannot qualify.
+    ordered = sorted(regions, key=lambda r: r['width'] * r['height'], reverse=True)
     keep = []
-    while regions:
-        current = regions.pop(0)
-        keep.append(current)
-        regions = [r for r in regions if iou(current, r) < iou_threshold]
+    bounds = []
+    for box in ordered:
+        x, y = box['x'], box['y']
+        right, bottom = x + box['width'], y + box['height']
+        area = box['width'] * box['height']
+        suppressed = False
+        for previous, size, x0, y0, x1, y1 in reversed(bounds):
+            if iou_threshold > 0:
+                if size and area / size < iou_threshold:
+                    break
+                if right <= x0 or x >= x1 or bottom <= y0 or y >= y1:
+                    continue
+            if iou(previous, box) >= iou_threshold:
+                suppressed = True
+                break
+        if not suppressed:
+            keep.append(box)
+            bounds.append((box, area, x, y, right, bottom))
     return keep
 
-def find_regions(image_path, min_width, min_height, max_width=None, max_height=None, quality=False, k=150, min_size=20, sigma=0.8, resize_factor=1.0):
+
+def find_regions(image_path, min_width, min_height, max_width=None, max_height=None, quality=False, k=150, min_size=20, sigma=0.8, resize_factor=1.0, single=False):
     image = cv2.imread(image_path)
     if image is None:
         print(f'Error: Could not load image {image_path}', file=sys.stderr)
         sys.exit(1)
+    original = image
     orig_h, orig_w = image.shape[:2]
+    if orig_w <= min_width or orig_h <= min_height:
+        return [], original
     if resize_factor != 1.0:
+        if int(orig_w * resize_factor) < 1 or int(orig_h * resize_factor) < 1:
+            return [], original
         image = cv2.resize(image, (int(orig_w * resize_factor), int(orig_h * resize_factor)), interpolation=cv2.INTER_AREA)
     ss = cv2.ximgproc.segmentation.createSelectiveSearchSegmentation()
     ss.setBaseImage(image)
@@ -61,9 +81,12 @@ def find_regions(image_path, min_width, min_height, max_width=None, max_height=N
         if w > min_width and h > min_height:
             if (max_width is None or w < max_width) and (max_height is None or h < max_height):
                 regions.append({'x': int(x), 'y': int(y), 'width': int(w), 'height': int(h)})
+    # The first largest box always survives suppression, including ties.
+    if single and regions:
+        return [max(regions, key=lambda r: r['width'] * r['height'])], original
     # Remove duplicates/overlaps
     regions = non_max_suppression(regions, iou_threshold=0.7)
-    return regions, cv2.imread(image_path)  # Return original image for drawing
+    return regions, original
 
 def draw_regions(image, regions, output_path):
     for region in regions:
@@ -94,6 +117,8 @@ def main():
     parser.add_argument('--hyprctl', action='store_true', help='Mimics hyprctl\'s window output, like {"at": [x, y], "size": [w, h]}')
     args = parser.parse_args()
 
+    if args.resize_factor <= 0.1:
+        cv2.setNumThreads(1)
     regions, image = find_regions(
         args.image,
         min_width=args.min_width,
@@ -104,11 +129,9 @@ def main():
         k=args.k,
         min_size=args.min_size,
         sigma=args.sigma,
-        resize_factor=args.resize_factor
+        resize_factor=args.resize_factor,
+        single=args.single
     )
-    if args.single and regions:
-        largest = max(regions, key=lambda r: r['width'] * r['height'])
-        regions = [largest]
     if args.hyprctl:
         regions = [{"at": [r['x'], r['y']], "size": [r['width'], r['height']]} for r in regions]
     print(json.dumps(regions))
