@@ -18,18 +18,28 @@ def center_crop(img, target_w, target_h):
     y2 = y1 + target_h
     return img[y1:y2, x1:x2]
 
+def region_tables(img, x, y, extra=0):
+    """Only integrate pixels reachable by the search, including its last edge."""
+    h, w = img.shape
+    interior = img[y:h-y+extra, x:w-x+extra]
+    # The largest possible 8-bit sum must fit. Squares always use float64.
+    depth = cv2.CV_32S if interior.size <= (2**31 - 1) // 255 else cv2.CV_64F
+    return cv2.integral2(interior, sdepth=depth, sqdepth=cv2.CV_64F)
+
+
 def variance_tiles(tables, width, height, x0, y0, xmax, ymax, stride):
     """Yield row-major blocks of candidate variances with bounded scratch space."""
     area = width * height
-    xs = slice(x0, xmax + 1, stride)
-    right = slice(x0 + width, xmax + width + 1, stride)
-    for top in range(y0, ymax + 1, 64 * stride):
-        stop = min(top + 64 * stride, ymax + 1)
+    # Tables start at (x0, y0). Yield screen coordinates to callers.
+    xs = slice(0, xmax - x0 + 1, stride)
+    right = slice(width, xmax - x0 + width + 1, stride)
+    for top in range(0, ymax - y0 + 1, 64 * stride):
+        stop = min(top + 64 * stride, ymax - y0 + 1)
         ys = slice(top, stop, stride)
         bottom = slice(top + height, stop + height, stride)
 
         def averages(table):
-            values = table[bottom, right] - table[bottom, xs]
+            values = np.subtract(table[bottom, right], table[bottom, xs], dtype=np.float64)
             values -= table[ys, right]
             values += table[ys, xs]
             values /= area
@@ -38,7 +48,7 @@ def variance_tiles(tables, width, height, x0, y0, xmax, ymax, stride):
         mean = averages(tables[0])
         variance = averages(tables[1])
         variance -= np.square(mean)
-        yield top, variance
+        yield top + y0, variance
 
 
 def find_least_busy_region(image_path, region_width=300, region_height=200, screen_width=None, screen_height=None, verbose=False, stride=2, screen_mode="fill", horizontal_padding=50, vertical_padding=50, busiest=False):
@@ -86,7 +96,7 @@ def find_least_busy_region(image_path, region_width=300, region_height=200, scre
             print(f"Requested region_height {region_height} too large; clamping to {max_region_h}")
         region_height = max_region_h
     # One pass over the grayscale bytes. Retain the zero border for slices.
-    tables = cv2.integral2(img, sdepth=cv2.CV_64F, sqdepth=cv2.CV_64F)
+    tables = region_tables(img, horizontal_padding, vertical_padding, extra=1)
     # Preserve the original inclusive last position, capped at the image edge.
     xmax = min(w - region_width, w - region_width - horizontal_padding + 1)
     ymax = min(h - region_height, h - region_height - vertical_padding + 1)
@@ -134,7 +144,7 @@ def find_largest_region(image_path, screen_width=None, screen_height=None, verbo
     if horizontal_padding * 2 >= w or vertical_padding * 2 >= h:
         horizontal_padding = max(0, min(horizontal_padding, (w - 1) // 2))
         vertical_padding = max(0, min(vertical_padding, (h - 1) // 2))
-    tables = cv2.integral2(img, sdepth=cv2.CV_64F, sqdepth=cv2.CV_64F)
+    tables = region_tables(img, horizontal_padding, vertical_padding)
     min_size = 10
     # Determine maximum feasible size respecting padding
     effective_w = w - 2 * horizontal_padding
@@ -258,19 +268,19 @@ def get_dominant_color(image_path, x, y, w, h, screen_width=None, screen_height=
     region = img[y:y+h, x:x+w]
     if region.size == 0 or region.shape[0] == 0 or region.shape[1] == 0:
         return [0, 0, 0]
-    region = region.reshape((-1, 3))
-    # Filter out black pixels (optional, improves accuracy for some images)
-    non_black = region[np.any(region > 10, axis=1)]
-    if non_black.shape[0] == 0:
-        non_black = region
-    region = np.float32(non_black)
+    # Exclude near-black pixels only for mixed regions. Avoid a full
+    # three-channel comparison and an indexed copy for all other regions.
+    dark = cv2.inRange(region, (0, 0, 0), (10, 10, 10))
+    if 0 < cv2.countNonZero(dark) < dark.size:
+        region = region[dark == 0]
+    region = region.astype(np.float32).reshape((-1, 3))
     if region.shape[0] < 3:
         return [int(x) for x in np.mean(region, axis=0)]
     # K-means to find dominant color
     criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 10, 1.0)
     K = min(3, region.shape[0])
     _, labels, centers = cv2.kmeans(region, K, None, criteria, 10, cv2.KMEANS_RANDOM_CENTERS)
-    counts = np.bincount(labels.flatten())
+    counts = np.bincount(labels.ravel())
     dominant = centers[np.argmax(counts)]
     # Reverse from BGR to RGB
     return [int(x) for x in reversed(dominant)]
@@ -292,77 +302,38 @@ def main():
     parser.add_argument("--horizontal-padding", "-hp", type=int, default=50, help="Minimum horizontal distance from region to image edge")
     parser.add_argument("--vertical-padding", "-vp", type=int, default=50, help="Minimum vertical distance from region to image edge")
     parser.add_argument("--busiest", action="store_true", help="Find the busiest region instead of the least busy")
+    parser.add_argument("--placement-only", action="store_true", help="Skip dominant color sampling")
     args = parser.parse_args()
 
+    screen = dict(screen_width=args.screen_width, screen_height=args.screen_height,
+                  screen_mode=args.screen_mode)
+    search = dict(**screen, verbose=args.verbose, stride=args.stride,
+                  horizontal_padding=args.horizontal_padding, vertical_padding=args.vertical_padding)
     if args.largest_region:
-        center, size, var = find_largest_region(
-            args.image_path,
-            screen_width=args.screen_width,
-            screen_height=args.screen_height,
-            verbose=args.verbose,
-            stride=args.stride,
-            screen_mode=args.screen_mode,
-            threshold=args.variance_threshold,
-            aspect_ratio=args.aspect_ratio,
-            horizontal_padding=args.horizontal_padding,
-            vertical_padding=args.vertical_padding
-        )
-        if center:
-            if args.visual_output:
-                draw_largest_region(args.image_path, center, size, screen_width=args.screen_width, screen_height=args.screen_height, screen_mode=args.screen_mode)
-            # Extract dominant color
-            cx, cy = center
-            region_w, region_h = size
-            x1 = cx - region_w // 2
-            y1 = cy - region_h // 2
-            dominant_color = get_dominant_color(
-                args.image_path, x1, y1, region_w, region_h,
-                screen_width=args.screen_width, screen_height=args.screen_height, screen_mode=args.screen_mode
-            )
-            dominant_color_hex = '#{:02x}{:02x}{:02x}'.format(*dominant_color)
-            print(json.dumps({
-                "center_x": center[0],
-                "center_y": center[1],
-                "width": size[0],
-                "height": size[1],
-                "variance": var,
-                "dominant_color": dominant_color_hex
-            }))
-        else:
+        center, size, variance = find_largest_region(
+            args.image_path, threshold=args.variance_threshold, aspect_ratio=args.aspect_ratio, **search)
+        if not center:
             print(json.dumps({"error": "No region found under the threshold."}))
-        return
+            return
+        if args.visual_output:
+            draw_largest_region(args.image_path, center, size, **screen)
+        width, height = size
+        x, y = center[0] - width // 2, center[1] - height // 2
+    else:
+        width, height = args.width, args.height
+        coords, variance = find_least_busy_region(
+            args.image_path, region_width=width, region_height=height, busiest=args.busiest, **search)
+        if args.visual_output:
+            draw_region(args.image_path, coords, region_width=width, region_height=height, **screen)
+        x, y = coords
+        center = x + width // 2, y + height // 2
+    result = {"center_x": center[0], "center_y": center[1], "width": width, "height": height,
+              "variance": variance}
+    if not args.placement_only:
+        color = get_dominant_color(args.image_path, x, y, width, height, **screen)
+        result["dominant_color"] = '#{:02x}{:02x}{:02x}'.format(*color)
+    print(json.dumps(result))
 
-    coords, variance = find_least_busy_region(
-        args.image_path,
-        region_width=args.width,
-        region_height=args.height,
-        screen_width=args.screen_width,
-        screen_height=args.screen_height,
-        verbose=args.verbose,
-        stride=args.stride,
-        screen_mode=args.screen_mode,
-        horizontal_padding=args.horizontal_padding,
-        vertical_padding=args.vertical_padding,
-        busiest=args.busiest
-    )
-    if args.visual_output:
-        draw_region(args.image_path, coords, region_width=args.width, region_height=args.height, screen_width=args.screen_width, screen_height=args.screen_height, screen_mode=args.screen_mode)
-    # Output JSON with center point
-    center_x = coords[0] + args.width // 2
-    center_y = coords[1] + args.height // 2
-    dominant_color = get_dominant_color(
-        args.image_path, coords[0], coords[1], args.width, args.height,
-        screen_width=args.screen_width, screen_height=args.screen_height, screen_mode=args.screen_mode
-    )
-    dominant_color_hex = '#{:02x}{:02x}{:02x}'.format(*dominant_color)
-    print(json.dumps({
-        "center_x": center_x,
-        "center_y": center_y,
-        "width": args.width,
-        "height": args.height,
-        "variance": variance,
-        "dominant_color": dominant_color_hex
-    }))
 
 if __name__ == "__main__":
     main()

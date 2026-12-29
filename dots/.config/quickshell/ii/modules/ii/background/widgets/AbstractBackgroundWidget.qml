@@ -52,6 +52,8 @@ AbstractWidget {
     property bool wallpaperIsVideo: Config.options.background.wallpaperPath.endsWith(".mp4") || Config.options.background.wallpaperPath.endsWith(".webm") || Config.options.background.wallpaperPath.endsWith(".mkv") || Config.options.background.wallpaperPath.endsWith(".avi") || Config.options.background.wallpaperPath.endsWith(".mov")
     property string wallpaperPath: wallpaperIsVideo ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
     
+    property bool sampledColorReady: false
+    onNeedsColTextChanged: if (needsColText && !sampledColorReady) refreshPlacementIfNeeded()
     onWallpaperPathChanged: refreshPlacementIfNeeded()
     onPlacementStrategyChanged: refreshPlacementIfNeeded()
     Connections {
@@ -59,6 +61,7 @@ AbstractWidget {
         function onReadyChanged() { refreshPlacementIfNeeded() }
     }
     function refreshPlacementIfNeeded() {
+        sampledColorReady = false;
         placementDelay.restart()
     }
     Timer {
@@ -88,6 +91,7 @@ AbstractWidget {
             , "--height", contentHeight //
             , "--horizontal-padding", horizontalPadding //
             , "--vertical-padding", verticalPadding //
+            , ...(root.needsColText ? [] : ["--placement-only"])
             , wallpaperPath //
             , ...(root.placementStrategy === "mostBusy" ? ["--busiest"] : [])
             // "--visual-output",
@@ -99,7 +103,11 @@ AbstractWidget {
                 // console.log("[Background] Least busy region output:", output)
                 if (output.length === 0) return;
                 const parsedContent = JSON.parse(output);
-                root.dominantColor = parsedContent.dominant_color || Appearance.colors.colPrimary;
+                if (leastBusyRegionProc.wallpaperPath !== root.wallpaperPath) return;
+                if (parsedContent.dominant_color) {
+                    root.dominantColor = parsedContent.dominant_color;
+                    root.sampledColorReady = true;
+                }
                 if (root.placementStrategy === "free") return;
                 root.targetX = parsedContent.center_x * root.wallpaperScale - root.width / 2;
                 root.targetY  = parsedContent.center_y * root.wallpaperScale - root.height / 2;
