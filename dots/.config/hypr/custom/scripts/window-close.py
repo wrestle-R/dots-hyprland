@@ -71,6 +71,12 @@ def notify(message):
 
 
 def hypr(command, *args, json_output=False):
+    if json_output and not args:
+        try:
+            from hypr_snapshot import read
+            return read(command)
+        except (ImportError, OSError, ValueError, KeyError):
+            pass  # The CLI is also available on nonstandard socket layouts.
     argv = ["hyprctl"] + (["-j"] if json_output else []) + [command, *args]
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=4, check=True)
@@ -329,6 +335,28 @@ def event_socket():
         raise CloseError("Could not watch the selected window.")
 
 
+class CloseEvents:
+    """Only a matching close or address reuse needs a fresh identity check."""
+
+    def __init__(self, target):
+        self.address = target["address"].lower().removeprefix("0x").encode("ascii")
+        self.partial = b""
+
+    def changed(self, stream):
+        chunk = stream.recv(65536)
+        if not chunk:
+            return None
+        lines = (self.partial + chunk).split(b"\n")
+        # No need to retain a long title. Only the event and address matter.
+        self.partial = lines.pop()[:128]
+        for line in lines:
+            if line.startswith((b"closewindow>>", b"openwindow>>")):
+                address = line.partition(b">>")[2].partition(b",")[0].strip().lower()
+                if address.removeprefix(b"0x") == self.address:
+                    return True
+        return False
+
+
 def close_target(target):
     # Validation and dispatch run together in the compositor, avoiding address-reuse races.
     code = (
@@ -363,7 +391,7 @@ def show_dialog(target, runtime, events):
     monitors = hypr("monitors", json_output=True)
     monitor = next((m for m in monitors if m.get("id") == target.get("monitor")), None)
     if not monitor:
-        return False
+        return None
     with tempfile.TemporaryDirectory(prefix="dialog-", dir=runtime) as directory:
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         listener.bind(str(Path(directory) / "view.sock"))
@@ -375,28 +403,33 @@ def show_dialog(target, runtime, events):
         connection = None
         buffer = b""
         last_check = time.monotonic()
+        changes = CloseEvents(target)
         try:
+            # Build undo metadata while the independent Qt process starts up.
+            # Do this before accepting any decision or dispatching a close.
+            record = launch_record(target)
             while process.poll() is None:
                 readable, _, _ = select.select([connection or listener, events], [], [], 0.2)
                 if events in readable:
-                    if not events.recv(65536) or not target_exists(target):
-                        return False
+                    changed = changes.changed(events)
+                    if changed is None or (changed and not target_exists(target)):
+                        return None
                 if listener in readable:
                     connection, _ = listener.accept()
                 elif connection and connection in readable:
                     chunk = connection.recv(1024)
                     if not chunk:
-                        return False
+                        return None
                     buffer += chunk
                     if b"\n" in buffer:
-                        return buffer.split(b"\n", 1)[0] == b"confirm"
+                        return record if buffer.split(b"\n", 1)[0] == b"confirm" else None
                 if time.monotonic() - last_check >= 1:
                     if not target_exists(target) or not any(m["name"] == monitor["name"] for m in hypr("monitors", json_output=True)):
-                        return False
+                        return None
                     last_check = time.monotonic()
             if process.returncode:
                 raise CloseError("The close dialog could not start.")
-            return False
+            return None
         finally:
             stop_dialog(process, connection)
             if connection:
@@ -410,14 +443,21 @@ def remember_when_closed(target, record, events, runtime):
     with locked(runtime / f'pending-{target["stableId"]}.lock') as acquired:
         if not acquired:
             return
-        while True:
-            if not target_exists(target):
-                record["closed_at"] = time.time_ns()
-                save_record(record)
-                return
-            readable, _, _ = select.select([events], [], [], 10)
-            if readable and not events.recv(65536):
-                return
+        changes = CloseEvents(target)
+        while target_exists(target):
+            # A busy stream of unrelated events must not postpone reconciliation.
+            deadline = time.monotonic() + 10
+            while (remaining := deadline - time.monotonic()) > 0:
+                readable, _, _ = select.select([events], [], [], remaining)
+                if not readable:
+                    break
+                changed = changes.changed(events)
+                if changed is None:
+                    return
+                if changed:
+                    break
+        record["closed_at"] = time.time_ns()
+        save_record(record)
 
 
 def dialog(address=None, pid=None, stable_id=None):
@@ -428,22 +468,20 @@ def dialog(address=None, pid=None, stable_id=None):
         target = get_target(address, pid, stable_id)
         if not target:
             return
-        record = launch_record(target)
         events = event_socket()
         try:
-            accepted = show_dialog(target, runtime, events)
-            if not accepted or not target_exists(target):
+            record = show_dialog(target, runtime, events)
+            if not record or not target_exists(target):
                 events.close()
                 return
             close_target(target)
         except BaseException:
             events.close()
             raise
-    if accepted:
-        try:
-            remember_when_closed(target, record, events, runtime)
-        finally:
-            events.close()
+    try:
+        remember_when_closed(target, record, events, runtime)
+    finally:
+        events.close()
 
 
 def launch_app(launch):
