@@ -19,7 +19,7 @@ Toolbar {
 
     // Use a synchronizer on these
     property var action
-    property var selectionMode
+    property var selectionMode: RegionSelection.SelectionMode.RectCorners
     // Signals
     signal dismiss()
 
@@ -31,6 +31,7 @@ Toolbar {
         ]
         currentIndex: root.selectionMode === RegionSelection.SelectionMode.RectCorners ? 0 : 1
         onCurrentIndexChanged: {
+            if (currentIndex < 0 || currentIndex === (root.selectionMode === RegionSelection.SelectionMode.RectCorners ? 0 : 1)) return;
             root.selectionMode = currentIndex === 0 ? RegionSelection.SelectionMode.RectCorners : RegionSelection.SelectionMode.Circle;
         }
     }
