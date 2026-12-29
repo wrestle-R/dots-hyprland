@@ -54,6 +54,25 @@ class WorkflowTests(unittest.TestCase):
             with self.assertRaises(ValueError):ocr.identity(link)
             self.assertTrue(p.exists())
 
+class PreloadTests(unittest.TestCase):
+    def test_quick_cancel_skips_runtime(self):
+        from threading import Event
+        cancelled = Event()
+        cancelled.set()
+        with patch.object(ocr, 'engine') as engine:
+            self.assertIsNone(ocr.preload(cancelled))
+            engine.assert_not_called()
+
+    def test_cancel_after_detector_skips_recognizer(self):
+        from threading import Event
+        cancelled = Event()
+        with patch.object(ocr, 'engine') as engine:
+            model = engine.return_value
+            model._load_det_model.side_effect = cancelled.set
+            self.assertIsNone(ocr.preload(cancelled))
+            model._load_rec_model.assert_not_called()
+
+
 class InstallerTests(unittest.TestCase):
     def test_install_restore_and_unknown_changes(self):
         with tempfile.TemporaryDirectory() as directory:
