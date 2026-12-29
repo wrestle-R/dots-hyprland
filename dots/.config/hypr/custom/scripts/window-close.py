@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """A single close dialog and one-app undo for Hyprland's Lua configuration."""
 
-import argparse
 import contextlib
 import fcntl
 import hashlib
@@ -16,7 +15,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.parse import unquote, urlparse
 
 
 HERE = Path(__file__).resolve().parent
@@ -187,6 +185,7 @@ def desktop_match(target, process):
 
 
 def local_path(uri):
+    from urllib.parse import unquote, urlparse
     if isinstance(uri, dict):
         uri = uri.get("external") or uri.get("path")
     if not isinstance(uri, str):
@@ -197,6 +196,51 @@ def local_path(uri):
     if not parsed.scheme and Path(uri).is_absolute():
         return Path(uri)
     return None
+
+
+def project_paths(profile):
+    try:
+        stored = json.loads((profile / "User/globalStorage/storage.json").read_text())
+    except (OSError, ValueError):
+        stored = {}
+    state = stored.get("windowsState", {}) if isinstance(stored, dict) else {}
+    if isinstance(state, dict):
+        opened = state.get("openedWindows")
+        for entry in [state.get("lastActiveWindow"), *(opened if isinstance(opened, list) else [])]:
+            if not isinstance(entry, dict):
+                continue
+            workspace = entry.get("workspace")
+            yield local_path(entry.get("folder") or
+                             (workspace.get("configPath") if isinstance(workspace, dict) else None))
+    # New projects can appear here before windowsState has been flushed.
+    for metadata in (profile / "User/workspaceStorage").glob("*/workspace.json"):
+        try:
+            workspace = json.loads(metadata.read_text())
+            if isinstance(workspace, dict):
+                yield local_path(workspace.get("folder") or workspace.get("workspace"))
+        except (OSError, ValueError):
+            continue
+
+
+def matching_project(profile, title):
+    parts = {part.strip().casefold() for part in title.split(" - ")}
+    match = None
+    for path in project_paths(profile):
+        if not path or path == match:
+            continue
+        if path.name.casefold() not in parts:
+            if path.suffix != ".code-workspace":
+                continue
+            stem = path.stem.casefold()
+            if stem not in parts and stem + " (workspace)" not in parts:
+                continue
+        # Ignore unrelated paths without probing their filesystems. A second
+        # distinct existing match makes the result permanently ambiguous.
+        if path.exists():
+            if match is not None:
+                return None
+            match = path
+    return match
 
 
 def vscode_launch(target, process):
@@ -218,33 +262,7 @@ def vscode_launch(target, process):
     if not data_dir:
         data_dir = str(Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "Code")
     profile = Path(data_dir)
-    try:
-        stored = json.loads((profile / "User/globalStorage/storage.json").read_text())
-    except (OSError, ValueError):
-        stored = {}
-    state = stored.get("windowsState", {})
-    entries = [state.get("lastActiveWindow", {}), *state.get("openedWindows", [])]
-    candidates = {}
-    for entry in entries:
-        resource = entry.get("folder") or entry.get("workspace", {}).get("configPath")
-        path = local_path(resource)
-        if path and path.exists():
-            candidates[str(path)] = path
-    # A newly opened project can exist before windowsState has been flushed.
-    for metadata in (profile / "User/workspaceStorage").glob("*/workspace.json"):
-        try:
-            workspace = json.loads(metadata.read_text())
-            path = local_path(workspace.get("folder") or workspace.get("workspace"))
-            if path and path.exists():
-                candidates[str(path)] = path
-        except (OSError, ValueError):
-            continue
-    title_parts = [part.strip().casefold() for part in target.get("title", "").split(" - ")]
-    matches = [path for path in candidates.values()
-               if path.name.casefold() in title_parts
-               or (path.suffix == ".code-workspace" and any(
-                   part in (path.stem.casefold(), path.stem.casefold() + " (workspace)") for part in title_parts))]
-    project = matches[0] if len(matches) == 1 else None
+    project = matching_project(profile, target.get("title", ""))
     if project is None:
         excluded = {str(profile), flag_value(argv, "--extensions-dir")}
         direct = [Path(arg) for arg in argv[1:] if not arg.startswith("-")
@@ -548,7 +566,11 @@ def restore():
             path.unlink()
 
 
-def main():
+def arguments():
+    # Both default keyboard shortcuts have no target arguments.
+    if sys.argv[1:] in (["dialog"], ["restore"]):
+        return sys.argv[1], None, None, None
+    import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     opening = commands.add_parser("dialog")
@@ -557,9 +579,16 @@ def main():
     opening.add_argument("stable_id", nargs="?", type=int)
     commands.add_parser("restore")
     args = parser.parse_args()
+    if args.command == "restore":
+        return args.command, None, None, None
+    return args.command, args.address, args.pid, args.stable_id
+
+
+def main():
+    command, address, pid, stable_id = arguments()
     try:
-        if args.command == "dialog":
-            dialog(args.address, args.pid, args.stable_id)
+        if command == "dialog":
+            dialog(address, pid, stable_id)
         else:
             restore()
     except (CloseError, OSError, ImportError) as error:
