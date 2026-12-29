@@ -19,10 +19,12 @@ CONFIG_DIRS = ("hypr", "quickshell/ii", "illogical-impulse")
 # Exact released helpers from the two supported clipboard packages.
 PREVIOUS_HELPERS = {
     "clipboard-pins.py": [
+        "b0bc7c9ea4bea3bbaa5605e55d930a75881b6e92addc93f7854099e958868c75",
         "39852a59492b50d560e3fef73cf67bf389f980d178141e2294c9af4075150d9e",
         "55e7e40db8dcd1bb9782ba5dd5e0c92d0f6b4f25a499266f692a67f46ae08711"
     ],
     "clipboard-paste.py": [
+        "8827463a1b6aba8391d81259731b066e826b8a335599934accb9031094dd0660",
         "ae0178cc4404edb18207f2b6c5a43810713041196557e3544d2cfbe34cfefecc",
         "cf7f68948e4e084366fb154edc6decb4984cf35ea517fcf7d71de94843d6ea7e"
     ]

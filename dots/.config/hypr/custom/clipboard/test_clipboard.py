@@ -196,6 +196,28 @@ class PasteTests(unittest.TestCase):
             with patch.object(paste, "hypr", return_value=layers):
                 self.assertTrue(paste.overview_visible())
 
+    def test_focused_target_needs_no_client_list(self):
+        calls = []
+        def snapshot(command):
+            calls.append(command)
+            return {"activewindow": TARGET, "layers": {}}[command]
+        with patch.object(paste, "hypr", side_effect=snapshot), patch.object(paste.time, "sleep"):
+            self.assertEqual(paste.wait_for_target(TARGET), TARGET)
+        self.assertEqual(calls, ["layers", "activewindow", "layers", "activewindow"])
+
+    def test_unmapped_target_cannot_receive_paste(self):
+        with patch.object(paste, "overview_visible", return_value=False), \
+             patch.object(paste, "hypr", side_effect=[TARGET, dict(TARGET, mapped=False)]), \
+             patch.object(paste.time, "sleep"):
+            with self.assertRaises(paste.PasteError):
+                paste.wait_for_target(TARGET)
+
+    def test_focus_returns_after_picker(self):
+        snapshots = [{}, [TARGET], TARGET, TARGET]
+        with patch.object(paste, "overview_visible", return_value=False), \
+             patch.object(paste, "hypr", side_effect=snapshots), patch.object(paste.time, "sleep"):
+            self.assertEqual(paste.wait_for_target(TARGET), TARGET)
+
     def test_focus_switch_after_restore_aborts(self):
         with patch.object(paste, "overview_visible", return_value=False), \
              patch.object(paste, "find_target", return_value=TARGET), \
@@ -489,7 +511,7 @@ sys.stdout.buffer.write(target.read_bytes())
                 argv = ["cliphist", "-db-path", db, "decode"]
             return original_run(argv, **kwargs)
 
-        with patch.object(pins.subprocess, "run", side_effect=run):
+        with patch.object(subprocess, "run", side_effect=run):
             pin_id = self.store.pin_history(identifier.decode(), entry.decode())
         self.assertEqual(decoded, data)
         subprocess.run(["cliphist", "-db-path", db, "wipe"], capture_output=True, check=True)

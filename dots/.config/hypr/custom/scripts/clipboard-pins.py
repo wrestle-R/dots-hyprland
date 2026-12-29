@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 
 
@@ -243,6 +242,7 @@ def history_digest(
     """Verify full cliphist output without holding an image in memory."""
     import hashlib
     import selectors
+    import subprocess
     import threading
     import time
 
@@ -466,6 +466,7 @@ class PinStore:
             raise PinError("History entry metadata is too large.")
 
         def decode(stream):
+            import subprocess
             try:
                 subprocess.run(["cliphist", "decode"], input=identifier.encode("ascii"), stdout=stream,
                                stderr=subprocess.DEVNULL, timeout=10, check=True)
@@ -493,6 +494,7 @@ class PinStore:
 
     def _commit_pin(self, stream, staged, source_entry):
         import codecs
+        import subprocess
         import hashlib
         from datetime import datetime, timezone
 
@@ -620,11 +622,6 @@ class PinStore:
                 self.content_path(removed).unlink(missing_ok=True)
 
     def match_history(self, entries, decode=None, *, cancel=None):
-        import hashlib
-        import selectors
-        import threading
-        import time
-
         if cancel is not None and cancel.is_set():
             return {}
         with self.locked() as exists:
@@ -653,6 +650,13 @@ class PinStore:
             candidates.append((entry, identifier))
         if not unique_ids or (cancel is not None and cancel.is_set()):
             return {}
+
+        # Listing pins or missing every preview needs no decoder machinery.
+        import hashlib
+        import selectors
+        import subprocess
+        import threading
+        import time
 
         total_deadline = time.monotonic() + MATCH_TOTAL_TIMEOUT
         owns_cancel = not isinstance(cancel, _CancelSignal)
@@ -855,14 +859,19 @@ def main():
                     os.dup2(payload.fileno(), 0)
                     os.execvp("wl-copy", ["wl-copy"])
                 else:
-                    subprocess.run(["wl-copy", "--type", mime], stdin=payload, check=True,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                    import subprocess
+                    try:
+                        subprocess.run(["wl-copy", "--type", mime], stdin=payload, check=True,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                    except subprocess.SubprocessError as error:
+                        raise PinError("Pinned clipboard operation failed.") from error
             return 0
         print(json.dumps(store.list(), ensure_ascii=False))
-    except (PinError, OSError, subprocess.SubprocessError) as error:
+    except (PinError, OSError) as error:
         message = str(error) if isinstance(error, PinError) else "Pinned clipboard operation failed."
         if command not in ("read", "copy-for-paste", "match"):
             try:
+                import subprocess
                 subprocess.Popen(["notify-send", "-a", "Clipboard", "Clipboard", message],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError:

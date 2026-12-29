@@ -141,16 +141,26 @@ def wait_for_target(target):
         if time.monotonic() >= deadline:
             raise PasteError("The clipboard is still open. The item is copied; paste it manually.")
         time.sleep(0.025)
-    find_target(target)
-    # Let the compositor return focus naturally. Do not steal it from another client.
-    while not same_window(hypr("activewindow"), target):
+    if not valid_target(target):
+        raise PasteError("No original window was captured. The item is copied; paste it manually.")
+    # The active snapshot includes identity, mapping and class. Only scan the
+    # full client list if focus has yet to return and the target may be gone.
+    window = hypr("activewindow")
+    if not same_window(window, target):
+        find_target(target)
+    while not same_window(window, target):
         if time.monotonic() >= deadline:
             raise PasteError("Could not focus the original window. The item is copied; paste it manually.")
         time.sleep(0.025)
+        window = hypr("activewindow")
+    if not window.get("mapped"):
+        raise PasteError("The original window has closed. The item is copied; paste it manually.")
     time.sleep(0.08)
     # A closed/replaced window or a focus change must never redirect the paste.
-    window = find_target(target)
-    if overview_visible() or not same_window(hypr("activewindow"), target):
+    if overview_visible():
+        raise PasteError("The clipboard is still open. The item is copied; paste it manually.")
+    window = hypr("activewindow")
+    if not window.get("mapped") or not same_window(window, target):
         raise PasteError("Focus changed before pasting. The item is copied; paste it manually.")
     return window
 
