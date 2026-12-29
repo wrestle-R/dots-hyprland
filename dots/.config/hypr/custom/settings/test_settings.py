@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,32 @@ def load(name, file):
 
 editor = load('shortcut_editor', 'keybindings.py')
 installer = load('settings_installer', 'customizations.py')
+
+
+class BindingReadTests(unittest.TestCase):
+    def test_socket_read_and_cli_fallback(self):
+        rows = [{'modmask': 64, 'key': 'K'}]
+        with patch.dict(os.environ, XDG_RUNTIME_DIR='/fake', HYPRLAND_INSTANCE_SIGNATURE='test'), \
+             patch('socket.socket') as make, patch.object(editor, 'run', return_value=json.dumps(rows)) as cli:
+            client = make.return_value.__enter__.return_value
+            client.makefile.return_value = io.BytesIO(json.dumps(rows).encode())
+            self.assertEqual(editor.active_binds(), rows)
+            client.sendall.assert_called_once_with(b'j/binds')
+            cli.assert_not_called()
+            for reply in (b'[', b'{}', b'[{}]', b'[null]'):
+                client.makefile.return_value = io.BytesIO(reply)
+                self.assertEqual(editor.active_binds(), rows)
+                cli.assert_called_once_with('hyprctl', '-j', 'binds')
+                cli.reset_mock()
+            client.connect.side_effect = TimeoutError()
+            self.assertEqual(editor.active_binds(), rows)
+            cli.assert_called_once_with('hyprctl', '-j', 'binds')
+
+    def test_read_arguments_preserve_nonempty_requests(self):
+        for action in ('list', 'apps'):
+            for tail in ([], ['{}'], ['invalid']):
+                with patch.object(editor.sys, 'argv', ['helper', action, *tail]):
+                    self.assertEqual(editor.arguments(), (action, tail[0] if tail else '{}'))
 
 
 class EditorTests(unittest.TestCase):

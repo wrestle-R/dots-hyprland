@@ -1,22 +1,14 @@
 #!/usr/bin/env python3
 """Local shortcut editor for the end-4 settings window. No commands run on save."""
 
-import argparse
-import ctypes
-import ctypes.util
 import fcntl
 from functools import cache
 import json
 import os
 from pathlib import Path
 import re
-import shlex
-import shutil
 import subprocess
 import sys
-import tempfile
-import uuid
-from datetime import datetime, timezone
 
 PREFIX = '-- settings-shortcuts-v1: '
 LABEL = '[User shortcut] '
@@ -46,7 +38,15 @@ def lua_string(value):
 
 @cache
 def keysym_library():
-    xkb = ctypes.CDLL(ctypes.util.find_library('xkbcommon') or 'libxkbcommon.so.0')
+    import ctypes
+    try:
+        xkb = ctypes.CDLL('libxkbcommon.so.0')
+    except OSError:
+        import ctypes.util
+        name = ctypes.util.find_library('xkbcommon')
+        if not name:
+            raise
+        xkb = ctypes.CDLL(name)
     xkb.xkb_keysym_from_name.argtypes = [ctypes.c_char_p, ctypes.c_int]
     xkb.xkb_keysym_from_name.restype = ctypes.c_uint32
     return xkb
@@ -77,6 +77,7 @@ def apps():
 
 
 def command_for(entry):
+    import shlex
     kind, target = entry['kind'], entry['target']
     if kind == 'app':
         if target not in {a['id'] for a in apps()}:
@@ -118,6 +119,24 @@ def read_entries():
 
 
 def active_binds():
+    # Only the read-only bind list can be retried. Config writes and reloads
+    # still use the existing verified command path.
+    import socket
+    runtime = os.environ.get('XDG_RUNTIME_DIR')
+    instance = os.environ.get('HYPRLAND_INSTANCE_SIGNATURE')
+    if runtime and instance:
+        try:
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(0.5)
+                client.connect(str(Path(runtime) / 'hypr' / instance / '.socket.sock'))
+                client.sendall(b'j/binds')
+                with client.makefile('rb') as stream:
+                    rows = json.load(stream)
+                if isinstance(rows, list) and all(isinstance(row, dict) and 'modmask' in row
+                                                  and ('key' in row or 'keycode' in row) for row in rows):
+                    return rows
+        except (OSError, ValueError):
+            pass
     return json.loads(run('hyprctl', '-j', 'binds'))
 
 
@@ -151,6 +170,7 @@ def state():
 
 
 def atomic(path, data, mode=0o600):
+    import tempfile
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
     try:
@@ -166,6 +186,8 @@ def atomic(path, data, mode=0o600):
 
 
 def save_backup(raw):
+    import uuid
+    from datetime import datetime, timezone
     root = Path(os.environ.get('XDG_STATE_HOME', str(Path.home() / '.local/state'))) / 'hypr-keybinding-backups'
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     root.chmod(0o700)
@@ -175,6 +197,7 @@ def save_backup(raw):
 
 
 def change(action, request):
+    import uuid
     hook_file = config_root() / 'hypr/custom/keybinds.lua'
     if HOOK not in hook_file.read_text():
         raise ValueError('The settings shortcut integration needs to be installed first.')
@@ -253,6 +276,7 @@ def new_script(request):
 
 
 def edit_script(request):
+    import shutil
     path = Path(request.get('path', '')).expanduser().resolve()
     if not path.is_file():
         raise ValueError('Choose an existing script to edit.')
@@ -269,19 +293,36 @@ def edit_script(request):
     raise ValueError('No supported text editor found. Open the script manually in your editor.')
 
 
-def main():
+def arguments():
+    # QML passes an empty object for both read requests.
+    if len(sys.argv) in (2, 3) and sys.argv[1] in ('list', 'apps') and sys.argv[2:] in ([], ['{}']):
+        return sys.argv[1], '{}'
+    import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['list', 'apps', 'save', 'delete', 'new-script', 'edit-script'])
     parser.add_argument('request', nargs='?', default='{}')
     args = parser.parse_args()
+    return args.action, args.request
+
+
+def main():
+    action, raw = arguments()
     try:
         lockroot = Path(os.environ.get('XDG_RUNTIME_DIR', str(Path.home() / '.cache'))) / 'hypr-settings-editor'
         lockroot.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (lockroot / 'lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            request = json.loads(args.request)
-            result = ({'apps': apps()} if args.action == 'apps' else state() if args.action == 'list' else new_script(request) if args.action == 'new-script'
-                      else edit_script(request) if args.action == 'edit-script' else change(args.action, request))
+            request = json.loads(raw)
+            if action == 'list':
+                result = state()
+            elif action == 'apps':
+                result = {'apps': apps()}
+            elif action == 'new-script':
+                result = new_script(request)
+            elif action == 'edit-script':
+                result = edit_script(request)
+            else:
+                result = change(action, request)
         print(json.dumps({'ok': True, **result}, ensure_ascii=False))
     except (ValueError, KeyError, TypeError, IndexError, OSError, subprocess.SubprocessError) as error:
         print(json.dumps({'ok': False, 'error': str(error)}))
