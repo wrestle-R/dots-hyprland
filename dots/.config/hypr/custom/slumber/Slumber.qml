@@ -238,24 +238,78 @@ Singleton {
             blankTimer.restart();
         }
     }
+    // Poll only while the display is meant to be dark. Discard late responses
+    // after an unlock, a wake command, or closing the lid.
     Timer {
-        interval: 2000; repeat: true
-        running: root.hardwareOwner && root.active && root.dark && !root.lidClosed
-        onTriggered: { if (!monitorReader.running) monitorReader.running = true; }
+        id: monitorPoll
+        interval: 2000
+        repeat: true
+        running: root.hardwareOwner && root.active && root.dark && root.wantsDark
+            && root.lockSecure && root.lidReady && !root.lidClosed && !display.running
+        property bool reading: false
+        onRunningChanged: {
+            if (running) return
+            if (reading) finish()
+            if (monitorReader.running) monitorReader.cancelled = true
+        }
+        onTriggered: {
+            if (reading || monitorReader.running) return
+            reading = true
+            if (!monitorSocket.path) fallback()
+            else {
+                deadline.start()
+                monitorSocket.connected = true
+            }
+        }
+        function finish() {
+            reading = false
+            deadline.stop()
+            monitorSocket.connected = false
+        }
+        function fallback() {
+            if (!reading) return
+            finish()
+            if (!running) return
+            monitorReader.cancelled = false
+            monitorReader.running = true
+        }
+        function accept(text) {
+            if (!running) return
+            let monitors
+            try { monitors = JSON.parse(text) } catch (error) { return }
+            if (!Array.isArray(monitors) || !monitors.every(m => typeof m?.dpmsStatus === "boolean")) return
+            if (reading) finish()
+            if (monitors.some(m => m.dpmsStatus)) {
+                root.dark = false
+                root.interact()
+            }
+        }
+    }
+    Timer { id: deadline; interval: 750; onTriggered: monitorPoll.fallback() }
+    Socket {
+        id: monitorSocket
+        path: {
+            const dir = Quickshell.env("XDG_RUNTIME_DIR")
+            const session = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+            return dir && session ? dir + "/hypr/" + session + "/.socket.sock" : ""
+        }
+        onConnectionStateChanged: {
+            if (!connected || !monitorPoll.reading) return
+            write("j/monitors")
+            flush()
+        }
+        onError: if (monitorPoll.reading) Qt.callLater(monitorPoll.fallback)
+        parser: StdioCollector {
+            waitForEnd: false
+            onDataChanged: if (monitorPoll.reading && /\]\s*$/.test(text)) monitorPoll.accept(text)
+        }
     }
     Process {
         id: monitorReader
+        property bool cancelled: false
         command: ["hyprctl", "-j", "monitors"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    if (root.active && root.dark && root.wantsDark && !display.running && JSON.parse(text).some(m => m.dpmsStatus)) {
-                        root.dark = false;
-                        root.interact();
-                    }
-                } catch (e) { /* Failed reads do not change lock or power policy. */ }
-            }
-        }
+        stdout: StdioCollector {}
+        onExited: code => { if (!cancelled && code === 0) monitorPoll.accept(stdout.text) }
     }
     // A fresh answer for each privacy decision. The client reuses its connection
     // and never receives notification contents or a writable control endpoint.

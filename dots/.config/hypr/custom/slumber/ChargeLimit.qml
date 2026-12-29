@@ -46,7 +46,7 @@ Singleton {
                 Qt.callLater(root.refresh);
             }
         }
-        command: ["python3", Quickshell.shellPath("services/slumber_backend.py"), "battery-status"]
+        command: ["python3", "-S", Quickshell.shellPath("services/slumber_backend.py"), "battery-status"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

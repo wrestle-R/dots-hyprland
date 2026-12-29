@@ -20,7 +20,10 @@ FocusScope {
     property string searchedAccount: ""
     readonly property string executable: Quickshell.env("HOME") + "/.local/bin/tick-and-done"
     readonly property var unfinished: (state.items || []).filter(i => i.kind === root.kind && !i.done && !i.deletedAt && !i.parentId).sort((a,b) => a.position-b.position || a.id.localeCompare(b.id))
-    readonly property var finished: (state.items || []).filter(i => i.kind === root.kind && i.done && !i.deletedAt && !i.parentId).sort((a,b) => Date.parse(b.updatedAt)-Date.parse(a.updatedAt))
+    readonly property var finished: (state.items || []).filter(i => i.kind === root.kind && i.done && !i.deletedAt && !i.parentId)
+        .map(item => ({item, updated: Date.parse(item.updatedAt)}))
+        .sort((a, b) => b.updated - a.updated)
+        .map(row => row.item)
     readonly property int completedSlots: Math.max(0, Math.floor(rows.height / 38) - unfinished.length - 1)
     readonly property var items: unfinished.concat(finished.slice(0, completedSlots))
     property string completing: ""
