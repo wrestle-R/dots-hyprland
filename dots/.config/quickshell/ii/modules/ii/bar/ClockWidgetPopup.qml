@@ -6,7 +6,16 @@ import QtQuick.Layouts
 
 StyledPopup {
     id: root
-    property string formattedDate: Qt.locale().toString(DateTime.clock.date, "dddd, MMMM dd, yyyy")
+    property bool counted: false
+    function trackUptime(open) {
+        if (DateTime?.uptimePopups === undefined || counted === open) return;
+        counted = open;
+        DateTime.uptimePopups += open ? 1 : -1;
+    }
+    Component.onCompleted: trackUptime(active)
+    onActiveChanged: trackUptime(active)
+    Component.onDestruction: trackUptime(false)
+    property string formattedDate: Qt.locale().toString(DateTime.today ?? DateTime.clock.date, "dddd, MMMM dd, yyyy")
     property string formattedTime: DateTime.time
     property string formattedUptime: DateTime.uptime
     ColumnLayout {

@@ -10,6 +10,7 @@ import Quickshell.Io
  * A nice wrapper for date and time strings.
  */
 Singleton {
+    id: root
     property var clock: SystemClock {
         id: clock
         precision: {
@@ -26,20 +27,41 @@ Singleton {
                 ? SystemClock.Seconds : SystemClock.Minutes;
         }
     }
-    property string time: Qt.locale().toString(clock.date ?? new Date(), Config.options?.time.format ?? "hh:mm")
-    property string shortDate: Qt.locale().toString(clock.date ?? new Date(), Config.options?.time.shortDateFormat ?? "dd/MM")
-    property string date: Qt.locale().toString(clock.date ?? new Date(), Config.options?.time.dateWithYearFormat ?? "dd/MM/yyyy")
-    property string longDate: Qt.locale().toString(clock.date ?? new Date(), Config.options?.time.dateFormat ?? "dddd, dd/MM")
-    property string collapsedCalendarFormat: Qt.locale().toString(clock.date ?? new Date(), "dddd, MMMM dd")
+    // Local calendar dates stay stable between midnights. Round minutes
+    // on the epoch timeline so repeated hours at DST fallback stay distinct.
+    readonly property date today: {
+        const d = clock.date ?? new Date();
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    }
+    readonly property date currentMinute: new Date(Math.floor((clock.date ?? new Date()).getTime() / 60000) * 60000)
+    function formatted(format) {
+        const value = /^[dMy .,/-]+$/.test(format) ? today
+            : /[szt]/.test(format) ? clock.date ?? new Date() : currentMinute;
+        return Qt.locale().toString(value, format);
+    }
+    property string time: formatted(Config.options?.time.format ?? "hh:mm")
+    property string shortDate: formatted(Config.options?.time.shortDateFormat ?? "dd/MM")
+    property string date: formatted(Config.options?.time.dateWithYearFormat ?? "dd/MM/yyyy")
+    property string longDate: formatted(Config.options?.time.dateFormat ?? "dddd, dd/MM")
+    property string collapsedCalendarFormat: formatted("dddd, MMMM dd")
     property string uptime: "0h, 0m"
 
+    property int uptimePopups: 0
+    readonly property bool showUptime: !GlobalStates.screenLocked && (GlobalStates.sidebarRightOpen || uptimePopups > 0)
+    onShowUptimeChanged: if (showUptime && fileUptime) fileUptime.reload()
+
     Timer {
+        id: uptimeTimer
         interval: 60000
-        triggeredOnStart: true
-        running: true
+        running: root.showUptime
         repeat: true
-        onTriggered: {
-            fileUptime.reload();
+        onTriggered: fileUptime.reload()
+    }
+
+    FileView {
+        id: fileUptime
+        path: "/proc/uptime"
+        onLoaded: {
             const textUptime = fileUptime.text();
             const uptimeSeconds = Number(textUptime.split(" ")[0] ?? 0);
 
@@ -57,13 +79,7 @@ Singleton {
             if (minutes > 0 || !formatted)
                 formatted += `${formatted ? ", " : ""}${minutes}m`;
             uptime = formatted;
-            interval = Math.max(1000, (60 - uptimeSeconds % 60) * 1000);
+            uptimeTimer.interval = Math.max(1000, (60 - uptimeSeconds % 60) * 1000);
         }
-    }
-
-    FileView {
-        id: fileUptime
-
-        path: "/proc/uptime"
     }
 }
