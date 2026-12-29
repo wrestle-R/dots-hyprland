@@ -59,10 +59,11 @@ Item {
                     renderType: Text.QtRendering
 
                     text: root.icon
-                    iconSize: 20 + 10 * (root.scaleIcon ? value : 1)
+                    iconSize: 30
+                    scale: root.scaleIcon ? (2 + root.value) / 3 : 1
                     rotation: 180 * (root.rotateIcon ? value : 0)
 
-                    Behavior on iconSize {
+                    Behavior on scale {
                         animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(this)
                     }
                     Behavior on rotation {

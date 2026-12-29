@@ -171,7 +171,16 @@ Scope { // Scope
                         }
 
                         CheatsheetKeybinds {}
-                        CheatsheetPeriodicTable {}
+                        Item {
+                            // Reserve all 18 columns and 9 rows plus the series gap.
+                            implicitWidth: 18 * 70 + 17 * 6
+                            implicitHeight: 9 * 70 + 9 * 6 + 20
+                            Loader {
+                                anchors.fill: parent
+                                active: parent.SwipeView.isCurrentItem || swipeView.contentItem?.moving === true
+                                sourceComponent: CheatsheetPeriodicTable {}
+                            }
+                        }
                     }
                 }
             }

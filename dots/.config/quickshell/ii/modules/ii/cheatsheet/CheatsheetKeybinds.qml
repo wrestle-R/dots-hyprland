@@ -27,10 +27,11 @@ Item {
             flow: Flow.TopToBottom
             spacing: 10
             Repeater {
-                model: [...HyprlandKeybinds.keybindCategories, ""]
+                model: HyprlandKeybinds.categories
                 delegate: CheatsheetKeybindsCategory {
                     required property var modelData
-                    categoryName: modelData
+                    categoryName: modelData.name
+                    bindings: modelData.bindings
                 }
             }
         }

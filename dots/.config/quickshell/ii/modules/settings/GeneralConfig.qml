@@ -139,6 +139,7 @@ ContentPage {
 
             StyledComboBox {
                 id: languageSelector
+                Component.onCompleted: Translation.discoverLanguages()
                 buttonIcon: "language"
                 textRole: "displayName"
 

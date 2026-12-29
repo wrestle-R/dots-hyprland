@@ -27,12 +27,14 @@ Singleton {
     property int pomodoroCycle: Persistent.states.timer.pomodoro.cycle
 
     property bool stopwatchRunning: Persistent.states.timer.stopwatch.running
-    property int stopwatchTime: 0
-    property int stopwatchStart: Persistent.states.timer.stopwatch.start
+    property int stopwatchViews: 0
+    property double stopwatchTime: 0
+    property double stopwatchStart: Persistent.states.timer.stopwatch.start
     property var stopwatchLaps: Persistent.states.timer.stopwatch.laps
 
     // General
     Component.onCompleted: {
+        Qt.callLater(root.schedulePomodoro)
         if (!stopwatchRunning)
             stopwatchReset();
     }
@@ -76,15 +78,42 @@ Singleton {
         pomodoroSecondsLeft = pomodoroLapDuration - (getCurrentTimeInSeconds() - Persistent.states.timer.pomodoro.start);
     }
 
+    property int pomodoroViews: 0
+    function schedulePomodoro() {
+        pomodoroTimer.stop()
+        if (!pomodoroRunning) return
+        const now = Date.now()
+        const deadline = (Persistent.states.timer.pomodoro.start + pomodoroLapDuration) * 1000
+        const delay = pomodoroViews > 0 ? Math.min(deadline - now, 1000 - now % 1000) : deadline - now
+        pomodoroTimer.interval = Math.max(1, Math.min(delay, 2147483647))
+        pomodoroTimer.start()
+    }
+    onPomodoroRunningChanged: Qt.callLater(root.schedulePomodoro)
+    onPomodoroLapDurationChanged: Qt.callLater(root.schedulePomodoro)
+    onPomodoroViewsChanged: {
+        if (pomodoroViews > 0 && pomodoroRunning) refreshPomodoro()
+        Qt.callLater(root.schedulePomodoro)
+    }
+    Connections {
+        target: Persistent.states.timer.pomodoro
+        function onStartChanged() { Qt.callLater(root.schedulePomodoro) }
+    }
+    // Recheck the absolute deadline after sleep or a system clock adjustment.
+    Connections {
+        target: DateTime.clock
+        enabled: root.pomodoroRunning && root.pomodoroViews === 0
+        function onMinutesChanged() { root.schedulePomodoro() }
+    }
     Timer {
         id: pomodoroTimer
-        interval: 200
-        running: root.pomodoroRunning
-        repeat: true
-        onTriggered: refreshPomodoro()
+        onTriggered: {
+            root.refreshPomodoro()
+            root.schedulePomodoro()
+        }
     }
 
     function togglePomodoro() {
+        if (pomodoroRunning) refreshPomodoro()
         Persistent.states.timer.pomodoro.running = !pomodoroRunning;
         if (Persistent.states.timer.pomodoro.running) {
             // Start/Resume
@@ -102,13 +131,16 @@ Singleton {
 
     // Stopwatch
     function refreshStopwatch() {  // Stopwatch stores time in 10ms
-        stopwatchTime = getCurrentTimeIn10ms() - stopwatchStart;
+        const now = getCurrentTimeIn10ms()
+        // An older JsonAdapter persisted only the low 32 bits of this timestamp.
+        stopwatchTime = Math.abs(stopwatchStart) <= 2147483648
+            ? (now - stopwatchStart) >>> 0 : Math.max(0, now - stopwatchStart)
     }
 
     Timer {
         id: stopwatchTimer
-        interval: 10
-        running: root.stopwatchRunning
+        interval: 16
+        running: root.stopwatchRunning && root.stopwatchViews > 0
         repeat: true
         onTriggered: refreshStopwatch()
     }
@@ -121,6 +153,7 @@ Singleton {
     }
 
     function stopwatchPause() {
+        if (stopwatchRunning) refreshStopwatch()
         Persistent.states.timer.stopwatch.running = false;
     }
 
@@ -137,6 +170,7 @@ Singleton {
     }
 
     function stopwatchRecordLap() {
+        if (stopwatchRunning) refreshStopwatch()
         Persistent.states.timer.stopwatch.laps.push(stopwatchTime);
     }
 }

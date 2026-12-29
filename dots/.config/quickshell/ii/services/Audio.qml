@@ -27,23 +27,23 @@ Singleton {
     }
 
     // Lists
-    function correctType(node, isSink) {
-        return (node.isSink === isSink) && node.audio
+    function groupAudio(nodes) {
+        const result = {outputApps: [], inputApps: [], outputs: [], inputs: []}
+        for (let i = 0, n = nodes?.length ?? 0; i < n; ++i) {
+            const node = nodes[i]
+            if (!node?.audio) continue
+            const list = node.isStream
+                ? (node.isSink ? result.outputApps : result.inputApps)
+                : (node.isSink ? result.outputs : result.inputs)
+            list.push(node)
+        }
+        return result
     }
-    function appNodes(isSink) {
-        return Pipewire.nodes.values.filter((node) => { // Should be list<PwNode> but it breaks ScriptModel
-            return root.correctType(node, isSink) && node.isStream
-        })
-    }
-    function devices(isSink) {
-        return Pipewire.nodes.values.filter(node => {
-            return root.correctType(node, isSink) && !node.isStream
-        })
-    }
-    readonly property list<var> outputAppNodes: root.appNodes(true)
-    readonly property list<var> inputAppNodes: root.appNodes(false)
-    readonly property list<var> outputDevices: root.devices(true)
-    readonly property list<var> inputDevices: root.devices(false)
+    readonly property var groupedNodes: groupAudio(Pipewire.nodes.values)
+    readonly property list<var> outputAppNodes: groupedNodes?.outputApps ?? []
+    readonly property list<var> inputAppNodes: groupedNodes?.inputApps ?? []
+    readonly property list<var> outputDevices: groupedNodes?.outputs ?? []
+    readonly property list<var> inputDevices: groupedNodes?.inputs ?? []
 
     // Signals
     signal sinkProtectionTriggered(string reason);

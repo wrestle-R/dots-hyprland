@@ -28,13 +28,10 @@ Singleton {
 
     signal responseFinished()
 
-    property string systemPrompt: {
+    function systemPrompt() {
         let prompt = Config.options?.ai?.systemPrompt ?? "";
-        for (let key in root.promptSubstitutions) {
-            // prompt = prompt.replaceAll(key, root.promptSubstitutions[key]);
-            // QML/JS doesn't support replaceAll, so use split/join
-            prompt = prompt.split(key).join(root.promptSubstitutions[key]);
-        }
+        const values = promptSubstitutions();
+        for (const key in values) prompt = prompt.split(key).join(values[key]);
         return prompt;
     }
     // property var messages: []
@@ -71,11 +68,13 @@ Singleton {
     property list<var> promptFiles: [...defaultPrompts, ...userPrompts]
     property list<var> savedChats: []
 
-    property var promptSubstitutions: {
-        "{DISTRO}": SystemInfo.distroName,
-        "{DATETIME}": `${DateTime.time}, ${DateTime.collapsedCalendarFormat}`,
-        "{WINDOWCLASS}": ToplevelManager.activeToplevel?.appId ?? "Unknown",
-        "{DE}": `${SystemInfo.desktopEnvironment} (${SystemInfo.windowingSystem})` 
+    function promptSubstitutions() {
+        return {
+            "{DISTRO}": SystemInfo.distroName,
+            "{DATETIME}": `${DateTime.time}, ${DateTime.collapsedCalendarFormat}`,
+            "{WINDOWCLASS}": ToplevelManager.activeToplevel?.appId ?? "Unknown",
+            "{DE}": `${SystemInfo.desktopEnvironment} (${SystemInfo.windowingSystem})`
+        }
     }
 
     // Gemini: https://ai.google.dev/gemini-api/docs/function-calling
@@ -591,6 +590,7 @@ Singleton {
             }
             root.saveChat("lastSession")
             root.responseFinished()
+            SidebarEvents.responseFinished()
         }
 
         function makeRequest() {
@@ -609,7 +609,7 @@ Singleton {
             const endpoint = root.currentApiStrategy.buildEndpoint(model);
             const messageArray = root.messageIDs.map(id => root.messageByID[id]);
             const filteredMessageArray = messageArray.filter(message => message.role !== Ai.interfaceRole);
-            const data = root.currentApiStrategy.buildRequestData(model, filteredMessageArray, root.systemPrompt, root.temperature, root.tools[model.api_format][root.currentTool], root.pendingFilePath);
+            const data = root.currentApiStrategy.buildRequestData(model, filteredMessageArray, root.systemPrompt(), root.temperature, root.tools[model.api_format][root.currentTool], root.pendingFilePath);
             // console.log("[Ai] Request data: ", JSON.stringify(data, null, 2));
 
             let requestHeaders = {

@@ -46,7 +46,7 @@ WindowDialog {
             text: Translation.tr("Enable now")
             checked: Hyprsunset.temperatureActive
             onCheckedChanged: {
-                Hyprsunset.toggleTemperature(checked)
+                if (checked !== Hyprsunset.temperatureActive) Hyprsunset.toggleTemperature(checked)
             }
         }
 

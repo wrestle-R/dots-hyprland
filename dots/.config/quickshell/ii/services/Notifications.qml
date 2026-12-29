@@ -20,19 +20,16 @@ Singleton {
         id: wrapper
         required property int notificationId // Could just be `id` but it conflicts with the default prop in QtObject
         property Notification notification
-        property list<var> actions: notification?.actions.map((action) => ({
-            "identifier": action.identifier,
-            "text": action.text,
-        })) ?? []
+        property var actions: []
         property bool popup: false
-        property bool isTransient: notification?.hints.transient ?? false
-        property string appIcon: notification?.appIcon ?? ""
-        property string appName: notification?.appName ?? ""
-        property string body: notification?.body ?? ""
-        property string image: notification?.image ?? ""
-        property string summary: notification?.summary ?? ""
+        property bool isTransient: false
+        property string appIcon: ""
+        property string appName: ""
+        property string body: ""
+        property string image: ""
+        property string summary: ""
         property double time
-        property string urgency: notification?.urgency.toString() ?? "normal"
+        property string urgency: "normal"
         property Timer timer
 
         function cancelTimer() {
@@ -45,9 +42,33 @@ Singleton {
             cancelTimer();
             destroy();
         }
-        onNotificationChanged: {
-            if (notification === null) {
-                root.discardNotification(notificationId);
+    }
+
+    // Restored history is inert. Only live rows follow D-Bus changes, and only
+    // while the server still owns their notification.
+    Component {
+        id: liveNotifComponent
+        Notif {
+            id: live
+            actions: {
+                // The server can invalidate actions while replacing a notification.
+                const source = live.notification?.actions;
+                const rows = [];
+                if (!source) return rows;
+                for (const action of source) {
+                    if (action) rows.push({identifier: action.identifier, text: action.text});
+                }
+                return rows;
+            }
+            isTransient: live.notification?.transient ?? false
+            appIcon: live.notification?.appIcon ?? ""
+            appName: live.notification?.appName ?? ""
+            body: live.notification?.body ?? ""
+            image: live.notification?.image ?? ""
+            summary: live.notification?.summary ?? ""
+            urgency: live.notification?.urgency.toString() ?? "normal"
+            onNotificationChanged: {
+                if (live.notification === null) root.discardNotification(live.notificationId)
             }
         }
     }
@@ -93,7 +114,6 @@ Singleton {
     property list<Notif> list: []
     property var popupList: list.filter((notif) => notif.popup);
     property bool popupInhibited: (GlobalStates?.sidebarRightOpen ?? false) || silent
-    property var latestTimeForApp: ({})
     Component {
         id: notifComponent
         Notif {}
@@ -104,15 +124,11 @@ Singleton {
     }
 
     function stringifyList(list) {
-        return JSON.stringify(list.filter(item => !item.isTransient).map((notif) => notifToJSON(notif)), null, 2);
-    }
-
-    onListChanged: {
-        // One pass also handles dismissal of the newest notification in a group.
-        const latest = Object.create(null);
-        for (const notif of root.list)
-            latest[notif.appName] = Math.max(latest[notif.appName] ?? 0, notif.time);
-        root.latestTimeForApp = latest;
+        const saved = [];
+        for (const item of list) {
+            if (!item.isTransient) saved.push(notifToJSON(item));
+        }
+        return JSON.stringify(saved);
     }
 
     function appNameListForGroups(groups) {
@@ -122,7 +138,7 @@ Singleton {
         });
     }
 
-    function groupsForList(list) {
+    function groupsForList(list, history = null) {
         const groups = Object.create(null);
         list.forEach((notif) => {
             if (!groups[notif.appName]) {
@@ -135,13 +151,14 @@ Singleton {
             }
             groups[notif.appName].notifications.push(notif);
             // Always set to the latest time in the group
-            groups[notif.appName].time = latestTimeForApp[notif.appName] || notif.time;
+            const group = groups[notif.appName];
+            group.time = history?.[notif.appName]?.time ?? Math.max(group.time, notif.time);
         });
         return groups;
     }
 
     property var groupsByAppName: groupsForList(root.list)
-    property var popupGroupsByAppName: groupsForList(root.popupList)
+    property var popupGroupsByAppName: groupsForList(root.popupList, root.groupsByAppName)
     property list<string> appNameList: appNameListForGroups(root.groupsByAppName)
     property list<string> popupAppNameList: appNameListForGroups(root.popupGroupsByAppName)
 
@@ -168,12 +185,11 @@ Singleton {
 
         onNotification: (notification) => {
             notification.tracked = true
-            const newNotifObject = notifComponent.createObject(root, {
+            const newNotifObject = liveNotifComponent.createObject(root, {
                 "notificationId": notification.id + root.idOffset,
                 "notification": notification,
                 "time": Date.now(),
             });
-			root.list = [...root.list, newNotifObject];
 
             // Popup
             if (!root.popupInhibited || newNotifObject.isTransient) {
@@ -186,6 +202,7 @@ Singleton {
                 }
                 if (newNotifObject.popup) root.unread++;
             }
+            root.list = [...root.list, newNotifObject];
             root.notify(newNotifObject);
             // console.log(notifToString(newNotifObject));
             // Transient popups never enter the saved history.
@@ -231,11 +248,16 @@ Singleton {
 
     function discardNotifications(ids, all = false) {
         const wanted = new Set(ids);
-        const removed = root.list.filter(item => wanted.has(item.notificationId));
+        const removed = [];
+        const survivors = [];
+        for (let i = 0, n = root.list.length; i < n; ++i) {
+            const item = root.list[i];
+            (wanted.has(item.notificationId) ? removed : survivors).push(item);
+        }
         if (!removed.length) return;
         // Dismissing native entries can synchronously invalidate their wrappers.
         // Publish the survivors first, then acknowledge each removed ID once.
-        root.list = root.list.filter(item => !wanted.has(item.notificationId));
+        root.list = survivors;
         if (removed.some(item => !item.isTransient))
             notifFileView.setText(stringifyList(root.list));
         for (const item of removed) {
@@ -277,7 +299,7 @@ Singleton {
             const notifServerNotif = notifServer.trackedNotifications.values[notifServerIndex];
             const action = notifServerNotif.actions.find((action) => action.identifier === notifIdentifier);
             // console.log("Action found: " + JSON.stringify(action));
-            action.invoke()
+            if (action) action.invoke()
         }
         else {
             console.log("Notification not found in server: " + id)
@@ -289,20 +311,18 @@ Singleton {
         notifFileView.reload()
     }
 
-    Component.onCompleted: {
-        refresh()
-    }
-
+    // Setting FileView.path starts the initial read.
     FileView {
         id: notifFileView
         path: Qt.resolvedUrl(filePath)
         onLoaded: {
             const fileContents = notifFileView.text()
             const previous = root.list.slice();
+            let maxId = 0
             root.list = JSON.parse(fileContents).map((notif) => {
+                maxId = Math.max(maxId, notif.notificationId)
                 return notifComponent.createObject(root, {
                     "notificationId": notif.notificationId,
-                    "actions": [], // Notification actions are meaningless if they're not tracked by the server or the sender is dead
                     "appIcon": notif.appIcon,
                     "appName": notif.appName,
                     "body": notif.body,
@@ -313,12 +333,6 @@ Singleton {
                 });
             });
             previous.forEach(item => item.release());
-            // Find largest notificationId
-            let maxId = 0
-            root.list.forEach((notif) => {
-                maxId = Math.max(maxId, notif.notificationId)
-            })
-
             console.log("[Notifications] File loaded")
             root.idOffset = maxId
             root.initDone()

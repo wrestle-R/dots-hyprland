@@ -59,7 +59,15 @@ AbstractWidget {
         function onReadyChanged() { refreshPlacementIfNeeded() }
     }
     function refreshPlacementIfNeeded() {
-        if (!Config.ready) return;
+        placementDelay.restart()
+    }
+    Timer {
+        id: placementDelay
+        interval: 80
+        onTriggered: root.analyzeWallpaper()
+    }
+    function analyzeWallpaper() {
+        if (!Config.ready || !root.wallpaperPath) return;
         if (root.placementStrategy === "free" && !root.needsColText) return;
         leastBusyRegionProc.wallpaperPath = root.wallpaperPath;
         leastBusyRegionProc.running = false;

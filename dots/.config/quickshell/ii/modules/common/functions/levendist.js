@@ -2,140 +2,118 @@
 // Original code license: GPLv3
 // Translated to Js from Cython with an LLM and reviewed
 
-function min3(a, b, c) {
-    return a < b && a < c ? a : b < c ? b : c;
-}
+// Compare one pattern against a full string and all its windows without
+// copying substrings. Like the original scorer, count UTF-16 code units.
+function distanceReader(pattern) {
+    const n = pattern.length;
+    if (n === 0) return (text, start, end) => end - start;
 
-function max3(a, b, c) {
-    return a > b && a > c ? a : b > c ? b : c;
-}
-
-function min2(a, b) {
-    return a < b ? a : b;
-}
-
-function max2(a, b) {
-    return a > b ? a : b;
-}
-
-function levenshteinDistance(s1, s2) {
-    let len1 = s1.length;
-    let len2 = s2.length;
-
-    if (len1 === 0) return len2;
-    if (len2 === 0) return len1;
-
-    if (len2 > len1) {
-        [s1, s2] = [s2, s1];
-        [len1, len2] = [len2, len1];
-    }
-
-    let prev = new Array(len2 + 1);
-    let curr = new Array(len2 + 1);
-
-    for (let j = 0; j <= len2; j++) {
-        prev[j] = j;
-    }
-
-    for (let i = 1; i <= len1; i++) {
-        curr[0] = i;
-        for (let j = 1; j <= len2; j++) {
-            let cost = s1[i - 1] === s2[j - 1] ? 0 : 1;
-            curr[j] = min3(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    if (n <= 31) {
+        // Myers' bit-vector edit distance. One bit per pattern position,
+        // with the highest pattern bit tracking the last row of the matrix.
+        const masks = Object.create(null);
+        for (let i = 0; i < n; ++i) {
+            const ch = pattern.charCodeAt(i);
+            masks[ch] = (masks[ch] | 0) | (1 << i);
         }
-        [prev, curr] = [curr, prev];
+        const high = 1 << (n - 1);
+        return (text, start, end) => {
+            let positive = -1, negative = 0, distance = n;
+            for (let i = start; i < end; ++i) {
+                const equal = masks[text.charCodeAt(i)] | 0;
+                const vertical = equal | negative;
+                const horizontal = (((equal & positive) + positive) ^ positive) | equal;
+                let plus = negative | ~(horizontal | positive);
+                let minus = positive & horizontal;
+                if (plus & high) ++distance;
+                if (minus & high) --distance;
+                plus = (plus << 1) | 1;
+                minus <<= 1;
+                positive = minus | ~(vertical | plus);
+                negative = plus & vertical;
+            }
+            return distance;
+        };
     }
 
-    return prev[len2];
-}
-
-function partialRatio(shortS, longS) {
-    let lenS = shortS.length;
-    let lenL = longS.length;
-    let best = 0.0;
-
-    if (lenS === 0) return 1.0;
-
-    for (let i = 0; i <= lenL - lenS; i++) {
-        let sub = longS.slice(i, i + lenS);
-        let dist = levenshteinDistance(shortS, sub);
-        let score = 1.0 - (dist / lenS);
-        if (score > best) best = score;
-    }
-
-    return best;
-}
-
-function computeScore(s1, s2) {
-    if (s1 === s2) return 1.0;
-
-    let dist = levenshteinDistance(s1, s2);
-    let maxLen = max2(s1.length, s2.length);
-    if (maxLen === 0) return 1.0;
-
-    let full = 1.0 - (dist / maxLen);
-    let part = s1.length < s2.length ? partialRatio(s1, s2) : partialRatio(s2, s1);
-
-    let score = 0.85 * full + 0.15 * part;
-
-    if (s1 && s2 && s1[0] !== s2[0]) {
-        score -= 0.05;
-    }
-
-    let lenDiff = Math.abs(s1.length - s2.length);
-    if (lenDiff >= 3) {
-        score -= 0.05 * lenDiff / maxLen;
-    }
-
-    let commonPrefixLen = 0;
-    let minLen = min2(s1.length, s2.length);
-    for (let i = 0; i < minLen; i++) {
-        if (s1[i] === s2[i]) {
-            commonPrefixLen++;
-        } else {
-            break;
+    // Longer patterns need more bits than one JS integer. Reuse one row.
+    const row = new Array(n + 1);
+    return (text, start, end) => {
+        for (let j = 0; j <= n; ++j) row[j] = j;
+        for (let i = start; i < end; ++i) {
+            const ch = text.charCodeAt(i);
+            let diagonal = row[0]++;
+            for (let j = 1; j <= n; ++j) {
+                const above = row[j];
+                const cost = pattern.charCodeAt(j - 1) === ch ? 0 : 1;
+                row[j] = Math.min(above + 1, row[j - 1] + 1, diagonal + cost);
+                diagonal = above;
+            }
         }
-    }
-    score += 0.02 * commonPrefixLen;
-
-    if (s1.includes(s2) || s2.includes(s1)) {
-        score += 0.06;
-    }
-
-    return Math.max(0.0, Math.min(1.0, score));
+        return row[n];
+    };
 }
 
-function computeTextMatchScore(s1, s2) {
-    if (s1 === s2) return 1.0;
+function levenshteinDistance(a, b) {
+    if (a.length > b.length) return levenshteinDistance(b, a);
+    if (b.includes(a)) return b.length - a.length;
+    return distanceReader(a)(b, 0, b.length);
+}
 
-    let dist = levenshteinDistance(s1, s2);
-    let maxLen = max2(s1.length, s2.length);
-    if (maxLen === 0) return 1.0;
+// Called after excluding an exact substring, so a one-edit match is optimal.
+function bestPartial(read, text, size) {
+    let best = size;
+    for (let i = 0; i <= text.length - size && best > 1; ++i)
+        best = Math.min(best, read(text, i, i + size));
+    return 1 - best / size;
+}
 
-    let full = 1.0 - (dist / maxLen);
-    let part = s1.length < s2.length ? partialRatio(s1, s2) : partialRatio(s2, s1);
+function partialRatio(pattern, text) {
+    if (text.includes(pattern)) return 1;
+    if (pattern.length > text.length) return 0;
+    return bestPartial(distanceReader(pattern), text, pattern.length);
+}
 
-    let score = 0.4 * full + 0.6 * part;
+function scorePair(pattern, text, textMode) {
+    if (pattern === text) return 1;
+    if (pattern.length > text.length) return scorePair(text, pattern, textMode);
 
-    let lenDiff = Math.abs(s1.length - s2.length);
-    if (lenDiff >= 10) {
-        score -= 0.02 * lenDiff / maxLen;
+    const size = pattern.length;
+    const length = text.length;
+    const diff = length - size;
+    const exact = text.includes(pattern);
+    let full, part;
+    if (exact) {
+        full = 1 - diff / length;
+        part = 1;
+    } else {
+        const read = distanceReader(pattern);
+        full = 1 - read(text, 0, length) / length;
+        part = diff ? bestPartial(read, text, size) : full;
     }
 
-    let commonPrefixLen = 0;
-    let minLen = min2(s1.length, s2.length);
-    for (let i = 0; i < minLen; i++) {
-        if (s1[i] === s2[i]) {
-            commonPrefixLen++;
-        } else {
-            break;
-        }
+    let prefix = 0;
+    while (prefix < size && pattern[prefix] === text[prefix]) ++prefix;
+    let score;
+    if (textMode) {
+        score = 0.4 * full + 0.6 * part;
+        if (diff >= 10) score -= 0.02 * diff / length;
+        score += 0.01 * prefix;
+        if (exact) score += 0.2;
+    } else {
+        score = 0.85 * full + 0.15 * part;
+        if (size && !prefix) score -= 0.05;
+        if (diff >= 3) score -= 0.05 * diff / length;
+        score += 0.02 * prefix;
+        if (exact) score += 0.06;
     }
-    score += 0.01 * commonPrefixLen;
+    return Math.max(0, Math.min(1, score));
+}
 
-    if (s1.includes(s2) || s2.includes(s1)) {
-        score += 0.2;
-    }
+function computeScore(a, b) {
+    return scorePair(a, b, false);
+}
 
-    return Math.max(0.0, Math.min(1.0, score));
+function computeTextMatchScore(a, b) {
+    return scorePair(a, b, true);
 }

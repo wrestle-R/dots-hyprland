@@ -19,7 +19,7 @@ Item {
         active: root.enableShadow
         anchors.fill: parent
         sourceComponent: StyledRectangularShadow {
-            target: fabWidget
+            target: parent
             radius: fabWidget.buttonRadius
         }
     }

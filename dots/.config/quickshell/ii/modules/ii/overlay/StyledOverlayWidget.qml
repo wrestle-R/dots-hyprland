@@ -87,22 +87,28 @@ AbstractOverlayWidget {
     opacity: (GlobalStates.overlayOpen || !clickthrough) ? 1.0 : Config.options.overlay.clickthroughOpacity
 
     // Guarded states & registration funcs
-    property bool open: Persistent.states.overlay.open
+    // Own a single hit region for the widget's lifetime, including pin toggles.
+    readonly property Region inputRegion: Region { item: root.contentItem }
+    readonly property bool open: Persistent.states.overlay.open.includes(root.identifier)
     property bool actuallyPinned: pinned && open
-    property bool actuallyClickable: !clickthrough && actuallyPinned && open
+    property bool actuallyClickable: !clickthrough && actuallyPinned
     onActuallyPinnedChanged: reportPinnedState();
     onActuallyClickableChanged: reportClickableState();
     function reportPinnedState() {
         OverlayContext.pin(identifier, actuallyPinned);
     }
     function reportClickableState() {
-        OverlayContext.registerClickableWidget(contentItem, actuallyClickable);
+        OverlayContext.registerRegion(inputRegion, actuallyClickable);
     }
 
     // Self-registeration with OverlayContext
     Component.onCompleted: {
         reportPinnedState();
         reportClickableState();
+    }
+    Component.onDestruction: {
+        OverlayContext.registerRegion(inputRegion, false)
+        OverlayContext.pin(identifier, false)
     }
 
     Connections {

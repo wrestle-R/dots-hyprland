@@ -13,6 +13,7 @@ import Quickshell
 Column {
     id: root
     required property string categoryName
+    required property var bindings
     readonly property bool isCategorized: categoryName?.length > 0
     property int maxBindWidth: 0
     property real columnSpacing: 40
@@ -103,28 +104,6 @@ Column {
         font.pixelSize: Appearance.font.pixelSize.title
     }
 
-    function hasDescription(bind) {
-        return bind.description?.length > 0;
-    }
-
-    function isCategory(bind, categoryName) {
-        return bind.description.substring(0, bind.description.indexOf(":")) === categoryName;
-    }
-
-    function isUncategorized(bind) {
-        return bind.description.indexOf(":") === -1;
-    }
-
-    function containsNonFirstRepetitive(bind) {
-        const key = bind.key;
-        if (key.includes("mouse") || key.includes("page")) return false;
-        // Contains non-1 number
-        if (/\d/.test(key) && !key.includes("1")) return true;
-        // Contains non-left direction
-        if (/^(right|up|down)\b/i.test(key)) return true;
-        return false;
-    }
-
     function containsFirstRepetitive(bind) {
         const key = bind.key;
         return key.includes("1") || /left/i.test(key);
@@ -139,8 +118,7 @@ Column {
 
     function transformDescription(bind, categoryName) {
         const description = bind.description
-        const regex = new RegExp("\\s*" + categoryName + "\\s*:\\s*");
-        const decategorized = description.replace(regex, "");
+        const decategorized = categoryName ? description.slice(description.indexOf(":") + 1).replace(/^\s+/, "") : description;
         if (!containsFirstRepetitive(bind)) return decategorized;
         const denumbered = decategorized.replace("1", "<Number>");
         const dedirectioned = denumbered.replace(/ \b(left|right|up|down)\b/i, " <Direction>");
@@ -151,12 +129,7 @@ Column {
         spacing: 4
         Repeater {
             id: repeater
-            model: {
-                if (!root.isCategorized) {
-                    return HyprlandKeybinds.keybinds.filter(bind => root.hasDescription(bind) && root.isUncategorized(bind) && !root.containsNonFirstRepetitive(bind));
-                }
-                return HyprlandKeybinds.keybinds.filter(bind => root.hasDescription(bind) && root.isCategory(bind, root.categoryName) && !root.containsNonFirstRepetitive(bind));
-            }
+            model: root.bindings
             delegate: BindLine {
                 required property var modelData
                 keyData: modelData

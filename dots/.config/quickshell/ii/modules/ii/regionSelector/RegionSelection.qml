@@ -36,6 +36,9 @@ PanelWindow {
     property var selectionMode: RegionSelection.SelectionMode.RectCorners
     property var phase: RegionSelection.Phase.Select
     signal dismiss()
+    signal recordRegion(var command)
+    readonly property bool video: action === RegionSelection.SnipAction.Record || action === RegionSelection.SnipAction.RecordWithSound
+    property var submitOcr: null
 
     // Styles
     property string screenshotDir: Directories.screenshotTemp
@@ -54,11 +57,6 @@ PanelWindow {
     property bool contentRegionOpacity: Config.options.regionSelector.targetRegions.contentRegionOpacity
 
     // Vars for indicators
-    readonly property var windows: [...HyprlandData.windowList].sort((a, b) => {
-        // Sort floating=true windows before others
-        if (a.floating === b.floating) return 0;
-        return a.floating ? -1 : 1;
-    })
     readonly property var layers: HyprlandData.layers
     readonly property real falsePositivePreventionRatio: 0.5
 
@@ -80,39 +78,10 @@ PanelWindow {
     property list<point> points: []
     property var mouseButton: null
     property var imageRegions: []
-    readonly property list<var> windowRegions: RegionFunctions.filterWindowRegionsByLayers(
-        root.windows.filter(w => w.workspace.id === root.activeWorkspaceId),
-        root.layerRegions
-    ).map(window => {
-        return {
-            at: [window.at[0] - root.monitorOffsetX, window.at[1] - root.monitorOffsetY],
-            size: [window.size[0], window.size[1]],
-            class: window.class,
-            title: window.title,
-        }
-    })
-    readonly property list<var> layerRegions: {
-        const layersOfThisMonitor = root.layers[root.hyprlandMonitor.name]
-        const topLayers = layersOfThisMonitor?.levels["2"]
-        if (!topLayers) return [];
-        const nonBarTopLayers = topLayers
-            .filter(layer => !(layer.namespace.includes(":bar") || layer.namespace.includes(":verticalBar") || layer.namespace.includes(":dock")))
-            .map(layer => {
-            return {
-                at: [layer.x, layer.y],
-                size: [layer.w, layer.h],
-                namespace: layer.namespace,
-            }
-        })
-        const offsetAdjustedLayers = nonBarTopLayers.map(layer => {
-            return {
-                at: [layer.at[0] - root.monitorOffsetX, layer.at[1] - root.monitorOffsetY],
-                size: layer.size,
-                namespace: layer.namespace,
-            }
-        });
-        return offsetAdjustedLayers;
-    }
+    readonly property var layerRegions: RegionFunctions.layerTargets(
+        root.layers[root.hyprlandMonitor?.name]?.levels?.["2"] ?? [], monitorOffsetX, monitorOffsetY)
+    readonly property var windowRegions: RegionFunctions.windowTargets(
+        HyprlandData.windowList, activeWorkspaceId, monitorOffsetX, monitorOffsetY, root.layerRegions)
 
     // Config
     property bool isCircleSelection: (root.selectionMode === RegionSelection.SelectionMode.Circle)
@@ -137,46 +106,13 @@ PanelWindow {
     }
 
     function updateTargetedRegion(x, y) {
-        // Image regions
-        const clickedRegion = root.imageRegions.find(region => {
-            return region.at[0] <= x && x <= region.at[0] + region.size[0] && region.at[1] <= y && y <= region.at[1] + region.size[1];
-        });
-        if (clickedRegion) {
-            root.targetedRegionX = clickedRegion.at[0];
-            root.targetedRegionY = clickedRegion.at[1];
-            root.targetedRegionWidth = clickedRegion.size[0];
-            root.targetedRegionHeight = clickedRegion.size[1];
-            return;
-        }
-
-        // Layer regions
-        const clickedLayer = root.layerRegions.find(region => {
-            return region.at[0] <= x && x <= region.at[0] + region.size[0] && region.at[1] <= y && y <= region.at[1] + region.size[1];
-        });
-        if (clickedLayer) {
-            root.targetedRegionX = clickedLayer.at[0];
-            root.targetedRegionY = clickedLayer.at[1];
-            root.targetedRegionWidth = clickedLayer.size[0];
-            root.targetedRegionHeight = clickedLayer.size[1];
-            return;
-        }
-
-        // Window regions
-        const clickedWindow = root.windowRegions.find(region => {
-            return region.at[0] <= x && x <= region.at[0] + region.size[0] && region.at[1] <= y && y <= region.at[1] + region.size[1];
-        });
-        if (clickedWindow) {
-            root.targetedRegionX = clickedWindow.at[0];
-            root.targetedRegionY = clickedWindow.at[1];
-            root.targetedRegionWidth = clickedWindow.size[0];
-            root.targetedRegionHeight = clickedWindow.size[1];
-            return;
-        }
-
-        root.targetedRegionX = -1;
-        root.targetedRegionY = -1;
-        root.targetedRegionWidth = 0;
-        root.targetedRegionHeight = 0;
+        const hit = (enableContentRegions && RegionFunctions.targetAt(imageRegions, x, y))
+            || (enableLayerRegions && RegionFunctions.targetAt(layerRegions, x, y))
+            || (enableWindowRegions && RegionFunctions.targetAt(windowRegions, x, y));
+        targetedRegionX = hit ? hit.at[0] : -1;
+        targetedRegionY = hit ? hit.at[1] : -1;
+        targetedRegionWidth = hit ? hit.size[0] : 0;
+        targetedRegionHeight = hit ? hit.size[1] : 0;
     }
 
     property real regionWidth: Math.abs(draggingX - dragStartX)
@@ -184,54 +120,46 @@ PanelWindow {
     property real regionX: Math.min(dragStartX, draggingX)
     property real regionY: Math.min(dragStartY, draggingY)
 
+    Component.onCompleted: {
+        if (root.video && !root.enableContentRegions) root.visible = true;
+        else screenshotProc.running = true;
+    }
     // Screenshot stuff
     TempScreenshotProcess {
         id: screenshotProc
-        running: true
+        // With content targeting off, video only needs the frozen preview.
+        running: false
         screen: root.screen
         screenshotDir: root.screenshotDir
         screenshotPath: root.screenshotPath
         onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                root.dismiss()
+                return
+            }
             if (root.enableContentRegions) imageDetectionProcess.running = true;
-            root.preparationDone = !checkRecordingProc.running;
+            root.visible = true;
         }
-    }
-    property bool isRecording: root.action === RegionSelection.SnipAction.Record || root.action === RegionSelection.SnipAction.RecordWithSound
-    property bool recordingShouldStop: false
-    Process {
-        id: checkRecordingProc
-        running: isRecording
-        command: ["pidof", "wf-recorder"]
-        onExited: (exitCode, exitStatus) => {
-            root.preparationDone = !screenshotProc.running
-            root.recordingShouldStop = (exitCode === 0);
-        }
-    }
-    property bool preparationDone: false
-    onPreparationDoneChanged: {
-        if (!preparationDone) return;
-        if (root.isRecording && root.recordingShouldStop) {
-            Quickshell.execDetached([Directories.recordScriptPath]);
-            root.dismiss();
-            return;
-        }
-        root.visible = true;
     }
 
     Process {
         id: imageDetectionProcess
-        command: ["bash", "-c", `${Directories.scriptPath}/images/find-regions-venv.sh ` 
-            + `--hyprctl ` 
-            + `--image '${StringUtils.shellSingleQuoteEscape(root.screenshotPath)}' ` 
-            + `--max-width ${Math.round(root.screen.width * root.falsePositivePreventionRatio)} ` 
-            + `--max-height ${Math.round(root.screen.height * root.falsePositivePreventionRatio)} `]
+        command: [Directories.scriptPath + "/images/find-regions-venv.sh",
+            "--hyprctl", "--image", root.screenshotPath,
+            "--max-width", String(Math.round(root.screen.width * root.falsePositivePreventionRatio)),
+            "--max-height", String(Math.round(root.screen.height * root.falsePositivePreventionRatio))]
         stdout: StdioCollector {
             id: imageDimensionCollector
             onStreamFinished: {
-                imageRegions = RegionFunctions.filterImageRegions(
-                    JSON.parse(imageDimensionCollector.text),
-                    root.windowRegions
-                );
+                if (root.phase !== RegionSelection.Phase.Select) return;
+                try {
+                    const regions = JSON.parse(imageDimensionCollector.text)
+                    if (Array.isArray(regions))
+                        root.imageRegions = RegionFunctions.filterImageRegions(regions, root.windowRegions)
+                } catch (error) {
+                    // Manual selection still works if the optional detector failed.
+                    root.imageRegions = []
+                }
             }
         }
     }
@@ -263,6 +191,7 @@ PanelWindow {
         if (root.regionWidth <= 0 || root.regionHeight <= 0) {
             console.warn("[Region Selector] Invalid region size, skipping snip.");
             root.dismiss();
+            return;
         }
 
         // Clamp region to screen bounds
@@ -288,11 +217,15 @@ PanelWindow {
             screenshotAction, //
             screenshotDir
         )
-        Quickshell.execDetached(command);
-        if (root.action == RegionSelection.SnipAction.Record || root.action == RegionSelection.SnipAction.RecordWithSound) {
-            root.phase = RegionSelection.Phase.Post
-            root.selectionMode = RegionSelection.SelectionMode.RectCorners
+        if (root.video) {
+            root.phase = RegionSelection.Phase.Post;
+            root.selectionMode = RegionSelection.SelectionMode.RectCorners;
+            imageDetectionProcess.running = false;
+            root.imageRegions = [];
+            root.recordRegion(command);
         } else {
+            if (root.action !== RegionSelection.SnipAction.CharRecognition || !root.submitOcr?.(command))
+                Quickshell.execDetached(command);
             root.dismiss();
         }
     }
@@ -308,7 +241,7 @@ PanelWindow {
     ScreencopyView { // For freezing
         anchors.fill: parent
         live: false
-        captureSource: root.screen
+        captureSource: root.phase === RegionSelection.Phase.Select ? root.screen : null
         visible: root.phase === RegionSelection.Phase.Select
 
         focus: root.visible
@@ -338,6 +271,7 @@ PanelWindow {
         onReleased: (mouse) => {
             // Detect if it was a click -> Try to select targeted region
             if (root.draggingX === root.dragStartX && root.draggingY === root.dragStartY) {
+                root.updateTargetedRegion(mouse.x, mouse.y);
                 if (root.targetedRegionValid()) {
                     root.setRegionToTargeted();
                 }
@@ -345,26 +279,24 @@ PanelWindow {
             // Circle dragging?
             else if (root.selectionMode === RegionSelection.SelectionMode.Circle) {
                 const padding = Config.options.regionSelector.circle.padding + Config.options.regionSelector.circle.strokeWidth / 2;
-                const dragPoints = (root.points.length > 0) ? root.points : [{ x: mouseArea.mouseX, y: mouseArea.mouseY }];
-                const maxX = Math.max(...dragPoints.map(p => p.x));
-                const minX = Math.min(...dragPoints.map(p => p.x));
-                const maxY = Math.max(...dragPoints.map(p => p.y));
-                const minY = Math.min(...dragPoints.map(p => p.y));
-                root.regionX = minX - padding;
-                root.regionY = minY - padding;
-                root.regionWidth = maxX - minX + padding * 2;
-                root.regionHeight = maxY - minY + padding * 2;
+                const bounds = RegionFunctions.circleBounds(root.points, padding, mouse.x, mouse.y);
+                root.regionX = bounds.x;
+                root.regionY = bounds.y;
+                root.regionWidth = bounds.width;
+                root.regionHeight = bounds.height;
             }
             root.snip();
         }
         onPositionChanged: (mouse) => {
-            root.updateTargetedRegion(mouse.x, mouse.y);
-            if (!root.dragging) return;
+            if (!root.dragging) {
+                root.updateTargetedRegion(mouse.x, mouse.y);
+                return;
+            }
             root.draggingX = mouse.x;
             root.draggingY = mouse.y;
             root.dragDiffX = mouse.x - root.dragStartX;
             root.dragDiffY = mouse.y - root.dragStartY;
-            root.points.push({ x: mouse.x, y: mouse.y });
+            if (root.isCircleSelection) root.points.push(Qt.point(mouse.x, mouse.y));
         }
         
         Loader {

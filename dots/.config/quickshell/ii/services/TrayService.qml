@@ -9,8 +9,20 @@ Singleton {
     id: root
 
     property bool smartTray: Config.options.tray.filterPassive
-    property list<var> itemsInUserList: SystemTray.items.values.filter(i => (Config.options.tray.pinnedItems.includes(i.id) && (!smartTray || i.status !== Status.Passive)))
-    property list<var> itemsNotInUserList: SystemTray.items.values.filter(i => (!Config.options.tray.pinnedItems.includes(i.id) && (!smartTray || i.status !== Status.Passive)))
+    readonly property var pins: new Set(Config.options.tray.pinnedItems)
+    readonly property var groups: {
+        const included = [], other = []
+        const items = SystemTray.items.values
+        for (let i = 0, n = items.length; i < n; ++i) {
+            const item = items[i]
+            if (smartTray && item.status === Status.Passive) continue
+            const group = pins.has(item.id) ? included : other
+            group.push(item)
+        }
+        return {included, other}
+    }
+    readonly property list<var> itemsInUserList: groups.included
+    readonly property list<var> itemsNotInUserList: groups.other
 
     property bool invertPins: Config.options.tray.invertPinnedItems
     property list<var> pinnedItems: invertPins ? itemsNotInUserList : itemsInUserList

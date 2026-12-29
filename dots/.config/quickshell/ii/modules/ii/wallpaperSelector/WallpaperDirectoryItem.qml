@@ -9,6 +9,7 @@ import Qt5Compat.GraphicalEffects
 MouseArea {
     id: root
     required property var fileModelData
+    required property string thumbnailSize
     property bool isDirectory: fileModelData.fileIsDir
     property bool useThumbnail: Images.isValidImageByName(fileModelData.fileName)
 
@@ -61,6 +62,7 @@ MouseArea {
                     sourceComponent: ThumbnailImage {
                         id: thumbnailImage
                         generateThumbnail: false
+                        thumbnailSizeName: root.thumbnailSize
                         sourcePath: fileModelData.filePath
 
                         cache: false
@@ -73,13 +75,12 @@ MouseArea {
                                 if (thumbnailImage.status !== Image.Error) return;
                                 if (FileUtils.parentDirectory(thumbnailImage.sourcePath) !== FileUtils.trimFileProtocol(directory)) return;
                                 thumbnailImage.source = "";
-                                thumbnailImage.source = thumbnailImage.thumbnailPath;
+                                thumbnailImage.source = Qt.binding(() => thumbnailImage.thumbnailPath);
                             }
                             function onThumbnailGeneratedFile(filePath) {
-                                if (thumbnailImage.status !== Image.Error) return;
-                                if (Qt.resolvedUrl(thumbnailImage.sourcePath) !== Qt.resolvedUrl(filePath)) return;
+                                if (thumbnailImage.sourcePath !== filePath) return;
                                 thumbnailImage.source = "";
-                                thumbnailImage.source = thumbnailImage.thumbnailPath;
+                                thumbnailImage.source = Qt.binding(() => thumbnailImage.thumbnailPath);
                             }
                         }
 

@@ -402,6 +402,7 @@ Singleton {
                 root.responses = [...root.responses, newResponse]
             }
             root.responseFinished()
+            SidebarEvents.responseFinished()
         }
 
         try {

@@ -45,7 +45,6 @@ ProgressBar {
             }
             active: root.wavy
             sourceComponent: WavyLine {
-                id: wavyFill
                 frequency: root.waveFrequency
                 color: root.highlightColor
                 amplitudeMultiplier: root.wavy ? 0.5 : 0
@@ -53,17 +52,7 @@ ProgressBar {
                 width: contentItem.width * root.visualPosition
                 lineWidth: contentItem.height
                 fullLength: root.width
-                Connections {
-                    target: root
-                    function onValueChanged() { wavyFill.requestPaint(); }
-                    function onHighlightColorChanged() { wavyFill.requestPaint(); }
-                }
-                FrameAnimation {
-                    running: root.animateWave
-                    onTriggered: {
-                        wavyFill.requestPaint()
-                    }
-                }
+                animateWave: root.animateWave && root.opacity > 0
             }
         }
 

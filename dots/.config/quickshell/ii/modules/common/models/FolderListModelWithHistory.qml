@@ -2,52 +2,32 @@ import QtQuick
 import Qt.labs.folderlistmodel
 
 FolderListModel {
-    id: root
-    property list<url> folderHistory: []
-    property int currentFolderHistoryIndex: -1
-    property bool historyNavigationLock: false
+    // FolderListModel may coalesce folderChanged with a pending filter reset.
+    // Drive the folder and breadcrumbs from navigation, not worker callbacks.
+    required property url initialFolder
+    property list<url> folderHistory: [initialFolder]
+    property int currentFolderHistoryIndex: 0
+    property url currentFolder: initialFolder
+    folder: currentFolder
 
-    function lockNextNavigation() {
-        historyNavigationLock = true;
-    }
-
-    function pushToHistory(path) {
-        if (folderHistory[currentFolderHistoryIndex] === path)
-            return;
-        folderHistory = folderHistory.slice(0, currentFolderHistoryIndex + 1);
-        folderHistory.push(path);
+    function openFolder(path: url) {
+        if (!path || currentFolder.toString() === path.toString()) return;
+        folderHistory = folderHistory.slice(0, currentFolderHistoryIndex + 1).concat([path]);
         currentFolderHistoryIndex = folderHistory.length - 1;
+        currentFolder = path;
     }
 
     function navigateUp() {
-        root.folder = root.parentFolder;
+        openFolder(parentFolder);
     }
 
     function navigateBack() {
-        if (currentFolderHistoryIndex === 0)
-            return;
-        currentFolderHistoryIndex--;
-        lockNextNavigation();
-        root.folder = folderHistory[currentFolderHistoryIndex];
+        if (currentFolderHistoryIndex > 0)
+            currentFolder = folderHistory[--currentFolderHistoryIndex];
     }
 
     function navigateForward() {
-        if (currentFolderHistoryIndex >= folderHistory.length - 1) return;
-        currentFolderHistoryIndex++;
-        lockNextNavigation();
-        root.folder = folderHistory[currentFolderHistoryIndex];
-    }
-
-    onFolderChanged: {
-        if (historyNavigationLock) {
-            historyNavigationLock = false;
-            return;
-        }
-        pushToHistory(folder);
-    }
-
-    Component.onCompleted: {
-        root.folderHistory = [root.folder]
-        root.currentFolderHistoryIndex = 0
+        if (currentFolderHistoryIndex + 1 < folderHistory.length)
+            currentFolder = folderHistory[++currentFolderHistoryIndex];
     }
 }

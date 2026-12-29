@@ -11,9 +11,10 @@ Singleton {
 
     readonly property bool available: Bluetooth.adapters.values.length > 0
     readonly property bool enabled: Bluetooth.defaultAdapter?.enabled ?? false
-    readonly property BluetoothDevice firstActiveDevice: Bluetooth.defaultAdapter?.devices.values.find(device => device.connected) ?? null
-    readonly property int activeDeviceCount: Bluetooth.defaultAdapter?.devices.values.filter(device => device.connected).length ?? 0
-    readonly property bool connected: Bluetooth.devices.values.some(d => d.connected)
+    readonly property var activeOnAdapter: Bluetooth.defaultAdapter?.devices.values.filter(device => device.connected) ?? []
+    readonly property BluetoothDevice firstActiveDevice: activeOnAdapter[0] ?? null
+    readonly property int activeDeviceCount: activeOnAdapter.length
+    readonly property bool connected: connectedDevices.length > 0
 
     function sortFunction(a, b) {
         // Ones with meaningful names before MAC addresses
@@ -26,9 +27,19 @@ Singleton {
         // Alphabetical by name
         return a.name.localeCompare(b.name);
     }
-    property list<var> connectedDevices: Bluetooth.devices.values.filter(d => d.connected).sort(sortFunction)
-    property list<var> pairedButNotConnectedDevices: Bluetooth.devices.values.filter(d => d.paired && !d.connected).sort(sortFunction)
-    property list<var> unpairedDevices: Bluetooth.devices.values.filter(d => !d.paired && !d.connected).sort(sortFunction)
+    function groupDevices(devices) {
+        const groups = {connected: [], paired: [], other: []}
+        for (let i = 0, n = devices.length; i < n; ++i) {
+            const device = devices[i]
+            const list = device.connected ? groups.connected : device.paired ? groups.paired : groups.other
+            list.push(device)
+        }
+        return groups
+    }
+    readonly property var groups: groupDevices(Bluetooth.devices.values)
+    readonly property list<var> connectedDevices: groups.connected.slice().sort(sortFunction)
+    readonly property list<var> pairedButNotConnectedDevices: groups.paired.slice().sort(sortFunction)
+    readonly property list<var> unpairedDevices: groups.other.slice().sort(sortFunction)
     property list<var> friendlyDeviceList: [
         ...connectedDevices,
         ...pairedButNotConnectedDevices,

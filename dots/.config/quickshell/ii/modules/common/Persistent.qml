@@ -154,7 +154,7 @@ Singleton {
                 }
                 property JsonObject stopwatch: JsonObject {
                     property bool running: false
-                    property int start: 0
+                    property double start: 0
                     property list<var> laps: []
                 }
             }

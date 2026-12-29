@@ -111,6 +111,7 @@ Singleton {
     }
 
     function disableTemperature() {
+        temperatureTimer.stop()
         root.temperatureActive = false;
         // console.log("[Hyprsunset] Disabling");
         Quickshell.execDetached(["bash", "-c", `hyprctl hyprsunset temperature ${root.defaultColorTemperature}`]);
@@ -121,8 +122,17 @@ Singleton {
 
         root.gammaChangeAttempt();
 
-        root.startHyprsunset();
-        Quickshell.execDetached(["bash", "-c", `hyprctl hyprsunset gamma ${root.gamma}`]);
+        if (!gammaTimer.running) gammaTimer.start()
+    }
+
+    // Coalesce drags without postponing feedback until the pointer stops.
+    Timer {
+        id: gammaTimer
+        interval: 40
+        onTriggered: {
+            root.startHyprsunset()
+            Quickshell.execDetached(["hyprctl", "hyprsunset", "gamma", String(root.gamma)])
+        }
     }
 
     function fetchState() {
@@ -132,7 +142,7 @@ Singleton {
     Process {
         id: fetchProc
         running: true
-        command: ["bash", "-c", "hyprctl hyprsunset temperature"]
+        command: ["hyprctl", "hyprsunset", "temperature"]
         stdout: StdioCollector {
             id: stateCollector
             onStreamFinished: {
@@ -161,12 +171,21 @@ Singleton {
         }
     }
 
+    Timer {
+        id: temperatureTimer
+        interval: 40
+        onTriggered: {
+            if (root.temperatureActive)
+                Quickshell.execDetached(["hyprctl", "hyprsunset", "temperature", String(Config.options.light.night.colorTemperature)])
+        }
+    }
+
     // Change temp
     Connections {
         target: Config.options.light.night
         function onColorTemperatureChanged() {
             if (!root.temperatureActive) return;
-            Quickshell.execDetached(["hyprctl", "hyprsunset", "temperature", `${Config.options.light.night.colorTemperature}`]);
+            if (!temperatureTimer.running) temperatureTimer.start()
         }
     }
 }

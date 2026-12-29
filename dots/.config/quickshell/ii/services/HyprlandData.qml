@@ -1,6 +1,7 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
 
+import qs
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -16,21 +17,39 @@ Singleton {
     property var addresses: []
     property var windowByAddress: ({})
     property var largestByWorkspace: ({})
+    // Keep complete client records fresh without notifying the bar on focus-only changes.
+    property var barWindows: ({})
+    function barWindowForWorkspace(id) {
+        return barWindows[id] ?? null;
+    }
     property var lastWorkspaceByMonitor: ({})
     property var workspaces: []
     property var workspaceIds: []
     property var workspaceById: ({})
     property var activeWorkspace: null
     property var monitors: []
+    // IDs can have gaps after hotplug. All outputs share the same lookup.
+    readonly property var monitorsById: {
+        const byId = Object.create(null);
+        for (const display of monitors) byId[display.id] = display;
+        return byId;
+    }
     property var layers: ({})
 
     // Older IPC versions occasionally miss a workspace event. Reconcile when quiet.
     Timer {
         id: reconcile
         interval: 15000
-        running: true
+        running: !GlobalStates.screenLocked
         repeat: true
         onTriggered: root.updateAll()
+    }
+
+    Connections {
+        target: GlobalStates
+        function onScreenLockedChanged() {
+            if (!GlobalStates.screenLocked) root.updateAll();
+        }
     }
 
     Timer {
@@ -72,11 +91,15 @@ Singleton {
     }
 
     function requestRefresh(titlesOnly) {
+        if (retriedWorkspace) titlesOnly = false;
+        workspaceRetry.stop();
         titleRefresh.stop();
         if (reading || batch.running) {
+            pendingTitlesOnly = pending ? pendingTitlesOnly && titlesOnly : titlesOnly;
             pending = true;
             return;
         }
+        if (pending) titlesOnly = titlesOnly && pendingTitlesOnly;
         pending = false;
         titleBatch = titlesOnly && snapshots.length === 5 && !!control.path && !retryDelay.running;
         if (!control.path || retryDelay.running) {
@@ -105,7 +128,7 @@ Singleton {
     }
 
     function handleEvent(name) {
-        if (["openlayer", "closelayer", "screencast", "screencastv2", "activelayout", "submap"].includes(name)) return;
+        if (["openlayer", "closelayer", "screencast", "screencastv2", "activelayout", "submap", "bell", "ignoregrouplock", "lockgroups"].includes(name)) return;
         if (name === "windowtitle" || name === "windowtitlev2") {
             if (!titleRefresh.running && !refreshFrame.running) titleRefresh.start();
             return;
@@ -116,6 +139,7 @@ Singleton {
     // One IPC batch per frame. Parse only changed parts and retain the last
     // valid snapshot if a command fails or the batch is incomplete.
     property bool pending: false
+    property bool pendingTitlesOnly: false
     property var snapshots: []
 
     // Parse changed documents before publishing any of them. A socket read
@@ -177,6 +201,18 @@ Singleton {
                     monitorsWithWindows.some(key => last[key] !== lastWorkspaceByMonitor[key]))
                 lastWorkspaceByMonitor = last;
             largestByWorkspace = largest;
+            const ids = Object.keys(largest);
+            if (ids.length !== Object.keys(barWindows).length || ids.some(id => {
+                const old = barWindows[id], win = largest[id];
+                return !old || old.address !== win.address || old.class !== win.class || old.title !== win.title;
+            })) {
+                const labels = {};
+                for (const id of ids) {
+                    const win = largest[id];
+                    labels[id] = { address: win.address, class: win.class, title: win.title };
+                }
+                barWindows = labels;
+            }
             windowList = clients;
             windowByAddress = byAddress;
             if (clients.length !== addresses.length || clients.some((win, i) => win.address !== addresses[i]))
@@ -204,8 +240,12 @@ Singleton {
     property bool reading: false
 
     function finish(success) {
-        if (success && !titleBatch) reconcile.restart();
-        if (pending) Qt.callLater(root.updateAll);
+        if (success && !titleBatch && !GlobalStates.screenLocked) reconcile.restart();
+        if (pending) Qt.callLater(root.drainPending);
+    }
+
+    function drainPending() {
+        if (pending) requestRefresh(pendingTitlesOnly);
     }
 
     function fallback() {
@@ -213,11 +253,16 @@ Singleton {
         reading = false;
         deadline.stop();
         titleBatch = false;
+        retriedWorkspace = false;
         retryDelay.restart();
         control.connected = false;
         batch.running = true;
     }
 
+    // During output changes Hyprland can briefly have no active workspace.
+    // Keep the complete previous snapshot and retry once without switching to CLI.
+    property bool retriedWorkspace: false
+    Timer { id: workspaceRetry; interval: 100; onTriggered: root.updateAll() }
     Timer { id: deadline; interval: 1000; onTriggered: root.fallback() }
     Timer { id: retryDelay; interval: 30000 }
 
@@ -240,11 +285,18 @@ Singleton {
         parser: StdioCollector {
             waitForEnd: false
             onDataChanged: {
-                if (!root.reading || !/}\s*$/.test(text) || !root.acceptBatch(text, root.titleBatch)) return;
+                if (!root.reading || !/}\s*$/.test(text)) return;
+                const valid = root.acceptBatch(text, root.titleBatch);
+                if (!valid) {
+                    if (!/\n{3,}\{\s*\}\s*$/.test(text) ||
+                            text.trim().split(/\n{3,}/).length !== (root.titleBatch ? 3 : 5)) return;
+                    if (!root.retriedWorkspace && !root.pending) workspaceRetry.start();
+                }
+                root.retriedWorkspace = !valid;
                 root.reading = false;
                 deadline.stop();
                 control.connected = false;
-                root.finish(true);
+                root.finish(valid);
             }
         }
     }

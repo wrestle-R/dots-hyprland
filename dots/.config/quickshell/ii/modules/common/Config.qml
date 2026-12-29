@@ -13,6 +13,15 @@ Singleton {
     property int readWriteDelay: 50 // milliseconds
     property bool blockWrites: false
 
+    function flushPendingWrite() {
+        if (!fileWriteTimer.running) return
+        fileWriteTimer.stop()
+        const old = root.blockWrites
+        root.blockWrites = true
+        configFileView.writeAdapter()
+        root.blockWrites = old
+    }
+
     function setNestedValue(nestedKey, value) {
         let keys = nestedKey.split(".");
         let obj = root.options;

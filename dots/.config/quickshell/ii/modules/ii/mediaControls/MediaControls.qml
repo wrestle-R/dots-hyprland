@@ -17,14 +17,31 @@ Scope {
     property bool visible: false
     readonly property MprisPlayer activePlayer: MprisController.activePlayer
     readonly property var realPlayers: MprisController.players
-    readonly property var meaningfulPlayers: filterDuplicatePlayers(realPlayers)
+    readonly property var meaningfulPlayers: GlobalStates.mediaControlsOpen ? filterDuplicatePlayers(realPlayers) : []
     readonly property real osdWidth: Appearance.sizes.osdWidth
     readonly property real widgetWidth: Appearance.sizes.mediaControlsWidth
     readonly property real widgetHeight: Appearance.sizes.mediaControlsHeight
     property real popupRounding: Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1
-    property list<real> visualizerPoints: []
+    property var visualizerPoints: []
+    property string lastFrame: ""
+
+    function updateVisualizer(frame) {
+        // Cava runs at 60 Hz and may repeat identical samples during silence.
+        if (frame === lastFrame) return;
+        lastFrame = frame;
+        const samples = frame.split(";");
+        const points = [];
+        for (const sample of samples) {
+            const value = parseFloat(sample);
+            if (Number.isFinite(value)) points.push(value);
+        }
+        visualizerPoints = points;
+    }
 
     function filterDuplicatePlayers(players) {
+        // Empty remote players are not media cards. In particular, an idle
+        // KDE Connect proxy must not hide a local player with real metadata.
+        players = players.filter(player => player.trackTitle && player.trackTitle.trim().length > 0);
         let filtered = [];
         let used = new Set();
 
@@ -34,10 +51,12 @@ Scope {
             let p1 = players[i];
             let group = [i];
 
-            // Find duplicates by trackTitle prefix
+            // Match the same track, with absolute playback-time differences.
             for (let j = i + 1; j < players.length; ++j) {
                 let p2 = players[j];
-                if (p1.trackTitle && p2.trackTitle && (p1.trackTitle.includes(p2.trackTitle) || p2.trackTitle.includes(p1.trackTitle)) || (p1.position - p2.position <= 2 && p1.length - p2.length <= 2)) {
+                if (p1.trackTitle.trim().toLowerCase() === p2.trackTitle.trim().toLowerCase()
+                    && Math.abs(p1.position - p2.position) <= 2
+                    && Math.abs(p1.length - p2.length) <= 2) {
                     group.push(j);
                 }
             }
@@ -55,18 +74,17 @@ Scope {
 
     Process {
         id: cavaProc
-        running: mediaControlsLoader.active
+        running: mediaControlsLoader.active && root.meaningfulPlayers.some(player => player?.isPlaying)
         onRunningChanged: {
             if (!cavaProc.running) {
+                root.lastFrame = "";
                 root.visualizerPoints = [];
             }
         }
         command: ["cava", "-p", `${FileUtils.trimFileProtocol(Directories.scriptPath)}/cava/raw_output_config.txt`]
         stdout: SplitParser {
             onRead: data => {
-                // Parse `;`-separated values into the visualizerPoints array
-                let points = data.split(";").map(p => parseFloat(p.trim())).filter(p => !isNaN(p));
-                root.visualizerPoints = points;
+                if (cavaProc.running) root.updateVisualizer(data);
             }
         }
     }
@@ -133,7 +151,7 @@ Scope {
                     delegate: PlayerControl {
                         required property MprisPlayer modelData
                         player: modelData
-                        visualizerPoints: root.visualizerPoints
+                        visualizerPoints: modelData?.isPlaying ? root.visualizerPoints : []
                         implicitWidth: root.widgetWidth
                         implicitHeight: root.widgetHeight
                         radius: root.popupRounding
@@ -192,17 +210,17 @@ Scope {
         target: "mediaControls"
 
         function toggle(): void {
-            mediaControlsLoader.active = !mediaControlsLoader.active;
+            GlobalStates.mediaControlsOpen = !GlobalStates.mediaControlsOpen;
             if (mediaControlsLoader.active)
                 Notifications.timeoutAll();
         }
 
         function close(): void {
-            mediaControlsLoader.active = false;
+            GlobalStates.mediaControlsOpen = false;
         }
 
         function open(): void {
-            mediaControlsLoader.active = true;
+            GlobalStates.mediaControlsOpen = true;
             Notifications.timeoutAll();
         }
     }

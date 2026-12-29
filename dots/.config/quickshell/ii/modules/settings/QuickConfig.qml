@@ -72,6 +72,8 @@ ContentPage {
                     id: wallpaperPreview
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectCrop
+                    sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
+                    asynchronous: true
                     source: Config.options.background.wallpaperPath
                     cache: false
                     layer.enabled: true

@@ -27,9 +27,10 @@ NestableObject {
         const available = new Set(ids);
         return Array.from({length: root.shownCount}, (_, i) => available.has(root.getWorkspaceIdAt(i)));
     }
-    // Keep the JS array intact. Each cell reads it by index on client changes.
-    readonly property var biggestWindow: Array.from({length: root.shownCount},
-        (_, i) => HyprlandData.biggestWindowForWorkspace(root.getWorkspaceIdAt(i)))
+    // Numbers use workspace membership alone. Subscribe to clients only for icons.
+    readonly property var biggestWindow: C.Config.options.bar.workspaces.showAppIcons
+        ? Array.from({length: root.shownCount}, (_, i) => HyprlandData.barWindowForWorkspace(root.getWorkspaceIdAt(i)))
+        : []
 
     function getWorkspaceId(group, index) {
         return group * root.shownCount + index + 1;

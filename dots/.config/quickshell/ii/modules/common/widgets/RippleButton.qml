@@ -38,6 +38,12 @@ Button {
             colBackground), root.enabled ? 0 : 1)
     property color rippleColor: root.toggled ? colRippleToggled : colRipple
 
+    function cancelRipple() {
+        rippleAnim.stop()
+        rippleFadeAnim.stop()
+        ripple.opacity = 0
+    }
+
     function startRipple(x, y) {
         const stateY = buttonBackground.y;
         rippleAnim.x = x;
@@ -141,7 +147,7 @@ Button {
             animation: Appearance?.animation.elementMoveFast.colorAnimation.createObject(this)
         }
 
-        layer.enabled: true
+        layer.enabled: ripple.opacity > 0
         layer.effect: OpacityMask {
             maskSource: Rectangle {
                 width: buttonBackground.width
@@ -159,10 +165,6 @@ Button {
 
             property real implicitWidth: 0
             property real implicitHeight: 0
-
-            Behavior on opacity {
-                animation: Appearance?.animation.elementMoveFast.colorAnimation.createObject(this)
-            }
 
             RadialGradient {
                 anchors.fill: parent

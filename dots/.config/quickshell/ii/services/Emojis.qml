@@ -15,27 +15,37 @@ Singleton {
     property string emojiScriptPath: `${Directories.config}/hypr/hyprland/scripts/fuzzel-emoji.sh`
 	property string lineBeforeData: "### DATA ###"
     property list<var> list
-    readonly property var preparedEntries: list.map(a => ({
-        name: Fuzzy.prepare(`${a}`),
-        entry: a
-    }))
+    // Build the fuzzy index only on the first nonempty search. A list change
+    // replaces the closure, dropping both the old index and prefix results.
+    Timer {
+        id: releaseEmojiIndex
+        interval: 30000
+        onTriggered: root.searchIndex(null)
+    }
+    readonly property var searchIndex: {
+        const rows = Array.from(root.list);
+        const recent = new Map();
+        let targets;
+        return query => {
+            if (query === null) {
+                recent.clear();
+                targets = undefined;
+                return rows;
+            }
+            if (!query) return rows;
+            releaseEmojiIndex.restart();
+            if (recent.has(query)) return recent.get(query);
+            if (!targets) targets = rows.map(row => Fuzzy.prepare(row));
+            const matches = Fuzzy.go(query, targets, {all:true}).map(r => r.target);
+            if (query.length <= 32) {
+                if (recent.size >= 8) recent.delete(recent.keys().next().value);
+                recent.set(query, matches);
+            }
+            return matches;
+        };
+    }
     function fuzzyQuery(search: string): var {
-        if (root.sloppySearch) {
-            const results = entries.slice(0, 100).map(str => ({
-                entry: str,
-                score: Levendist.computeTextMatchScore(str.toLowerCase(), search.toLowerCase())
-            })).filter(item => item.score > root.scoreThreshold)
-                .sort((a, b) => b.score - a.score)
-            return results
-                .map(item => item.entry)
-        }
-
-        return Fuzzy.go(search, preparedEntries, {
-            all: true,
-            key: "name"
-        }).map(r => {
-            return r.obj.entry
-        });
+        return root.searchIndex(search);
     }
 
     function load() {

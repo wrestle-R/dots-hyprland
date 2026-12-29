@@ -148,6 +148,7 @@ ApplicationWindow {
                         title: Translation.tr("Select language")
                         ConfigSelectionArray {
                             id: languageSelector
+                            Component.onCompleted: Translation.discoverLanguages()
                             currentValue: Config.options.language.ui
                             onSelected: newValue => {
                                 Config.options.language.ui = newValue;

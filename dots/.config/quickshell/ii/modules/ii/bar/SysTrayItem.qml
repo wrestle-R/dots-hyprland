@@ -37,7 +37,8 @@ MouseArea {
         event.accepted = true;
     }
     onEntered: {
-        tooltip.text = TrayService.getTooltipForItem(root.item);
+        tooltip.active = true;
+        tooltip.item.text = TrayService.getTooltipForItem(root.item);
     }
 
     Loader {
@@ -96,11 +97,15 @@ MouseArea {
         }
     }
 
-    PopupToolTip {
+    Loader {
         id: tooltip
-        extraVisibleCondition: root.containsMouse
-        alternativeVisibleCondition: extraVisibleCondition
-        anchorEdges: (!Config.options.bar.bottom && !Config.options.bar.vertical) ? Edges.Bottom : Edges.Top
+        anchors.fill: parent
+        active: false
+        sourceComponent: PopupToolTip {
+            extraVisibleCondition: root.containsMouse
+            alternativeVisibleCondition: extraVisibleCondition
+            anchorEdges: (!Config.options.bar.bottom && !Config.options.bar.vertical) ? Edges.Bottom : Edges.Top
+        }
     }
 
 }

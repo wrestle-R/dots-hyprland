@@ -8,6 +8,8 @@ Rectangle {
     id: root
 
     property bool loading: true
+    readonly property bool animating: loading && visible && opacity > 0 && !!Window.window?.visible
+    onAnimatingChanged: if (!animating) leapAnimation.stop()
     property double pullProgress: 0
 
     // Size, color
@@ -37,7 +39,7 @@ Rectangle {
     rotation: pullRotation + continuousRotation + leapRotation
 
     RotationAnimation on continuousRotation {
-        running: root.loading
+        running: root.animating
         duration: 12000
         easing.type: Easing.Linear
         loops: Animation.Infinite
@@ -46,7 +48,7 @@ Rectangle {
     }
     Timer {
         interval: 800
-        running: root.loading
+        running: root.animating
         repeat: true
         onTriggered: leapAnimation.start()
     }
@@ -76,11 +78,14 @@ Rectangle {
         id: shape
         anchors.centerIn: parent
         shape: root.shapes[root.shapeIndex]
-        implicitSize: {
+        // Keep a single canvas at the largest size throughout the zoom.
+        implicitSize: Math.max(root.baseShapeSize, root.leapZoomSize)
+        scale: {
+            if (implicitSize <= 0) return 1;
             const leapZoomDiff = root.leapZoomSize - root.baseShapeSize
             const progressFirstHalf = Math.min(root.leapZoomProgress, 0.5) * 2;
             const progressSecondHalf = Math.max(root.leapZoomProgress - 0.5, 0) * 2;
-            return root.baseShapeSize + leapZoomDiff * progressFirstHalf - leapZoomDiff * progressSecondHalf;
+            return (root.baseShapeSize + leapZoomDiff * (progressFirstHalf - progressSecondHalf)) / implicitSize;
         }
         color: Appearance.colors.colOnPrimaryContainer
 

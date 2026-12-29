@@ -20,25 +20,23 @@ Singleton {
     readonly property bool hasPinnedWidgets: root.pinnedWidgetIdentifiers.length > 0
 
     property list<string> pinnedWidgetIdentifiers: []
-    property list<var> clickableWidgets: []
+    property list<Region> clickableRegions: []
 
     function pin(identifier: string, pin = true) {
         if (pin) {
             if (!root.pinnedWidgetIdentifiers.includes(identifier)) {
                 root.pinnedWidgetIdentifiers.push(identifier)
             }
-        } else {
+        } else if (root.pinnedWidgetIdentifiers.includes(identifier)) {
             root.pinnedWidgetIdentifiers = root.pinnedWidgetIdentifiers.filter(id => id !== identifier)
         }
     }
 
-    function registerClickableWidget(widget: var, clickable = true) {
+    function registerRegion(region: Region, clickable: bool) {
         if (clickable) {
-            if (!root.clickableWidgets.includes(widget)) {
-                root.clickableWidgets.push(widget)
-            }
-        } else {
-            root.clickableWidgets = root.clickableWidgets.filter(w => w !== widget)
+            if (!clickableRegions.includes(region)) clickableRegions.push(region)
+        } else if (clickableRegions.includes(region)) {
+            clickableRegions = clickableRegions.filter(other => other !== region)
         }
     }
 }

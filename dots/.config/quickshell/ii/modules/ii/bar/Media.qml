@@ -19,12 +19,16 @@ Item {
     implicitWidth: rowLayout.implicitWidth + rowLayout.spacing * 2
     implicitHeight: Appearance.sizes.barHeight
 
-    Timer {
-        running: activePlayer?.playbackState == MprisPlaybackState.Playing
-        interval: Config.options.resources.updateInterval
-        repeat: true
-        onTriggered: activePlayer.positionChanged()
+    // A compact bar can hide this item without unloading it.
+    property bool progressTracked: false
+    function trackProgress(shown) {
+        if (shown === progressTracked) return;
+        progressTracked = shown;
+        MprisController.progressViews += shown ? 1 : -1;
     }
+    Component.onCompleted: trackProgress(visible)
+    onVisibleChanged: trackProgress(visible)
+    Component.onDestruction: trackProgress(false)
 
     MouseArea {
         anchors.fill: parent
@@ -52,7 +56,7 @@ Item {
             id: mediaCircProg
             Layout.alignment: Qt.AlignVCenter
             lineWidth: Appearance.rounding.unsharpen
-            value: activePlayer?.position / activePlayer?.length
+            value: activePlayer?.length > 0 ? activePlayer.position / activePlayer.length : 0
             implicitSize: 20
             colPrimary: Appearance.colors.colOnSecondaryContainer
             enableAnimation: false

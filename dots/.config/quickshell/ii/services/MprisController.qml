@@ -21,6 +21,15 @@ Singleton {
 	property MprisPlayer activePlayer: trackedPlayer ?? Mpris.players.values[0] ?? null;
 	signal trackChanged(reverse: bool);
 
+	// One position signal updates all bars, including a mix of monitor sizes.
+	property int progressViews: 0
+	Timer {
+		interval: Math.max(100, Config.options.resources.updateInterval)
+		running: root.progressViews > 0 && root.isPlaying
+		repeat: true
+		onTriggered: root.activePlayer?.positionChanged()
+	}
+
 	property bool __reverse: false;
 
 	property var activeTrack;
@@ -58,7 +67,7 @@ Singleton {
 			Component.onDestruction: {
 				if (root.trackedPlayer == null || !root.trackedPlayer.isPlaying) {
 					for (const player of Mpris.players.values) {
-						if (player.playbackState.isPlaying) {
+						if (player.isPlaying) {
 							root.trackedPlayer = player;
 							break;
 						}
@@ -86,7 +95,7 @@ Singleton {
 		function onTrackArtUrlChanged() {
 			// console.log("arturl:", activePlayer.trackArtUrl)
 			// root.updateTrack();
-			if (root.activePlayer.uniqueId == root.activeTrack.uniqueId && root.activePlayer.trackArtUrl != root.activeTrack.artUrl) {
+			if (root.activePlayer && root.activePlayer.uniqueId == root.activeTrack?.uniqueId && root.activePlayer.trackArtUrl != root.activeTrack.artUrl) {
 				// cantata likes to send cover updates *BEFORE* updating the track info.
 				// as such, art url changes shouldn't be able to break the reverse animation
 				const r = root.__reverse;

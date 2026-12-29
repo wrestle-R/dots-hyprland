@@ -9,6 +9,16 @@ import Quickshell
 
 Item {
     id: root
+    property bool registered: false
+    readonly property bool shown: SwipeView.isCurrentItem && visible && (QsWindow.window?.visible ?? false)
+    function registerView(active) {
+        if (registered === active) return
+        registered = active
+        TimerService.pomodoroViews += active ? 1 : -1
+    }
+    onShownChanged: registerView(shown)
+    Component.onCompleted: registerView(shown)
+    Component.onDestruction: registerView(false)
 
     implicitHeight: contentColumn.implicitHeight
     implicitWidth: contentColumn.implicitWidth

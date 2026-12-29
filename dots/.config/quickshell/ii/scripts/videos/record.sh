@@ -1,78 +1,96 @@
 #!/usr/bin/env bash
 
-CONFIG_FILE="$HOME/.config/illogical-impulse/config.json"
-JSON_PATH=".screenRecord.savePath"
+notice() {
+    notify-send "$1" "$2" -a Recorder </dev/null >/dev/null 2>&1 &
+}
+fail() {
+    notice "Recording failed" "$1"
+    exit 2
+}
 
-CUSTOM_PATH=$(jq -r "$JSON_PATH" "$CONFIG_FILE" 2>/dev/null)
-
-RECORDING_DIR=""
-
-if [[ -n "$CUSTOM_PATH" ]]; then
-    RECORDING_DIR="$CUSTOM_PATH"
-else
-    RECORDING_DIR="$HOME/Videos" # Use default path
+# A detached region recording can outlive the picker. Report its own token
+# on every exit, including a failed launch, without polling the process list.
+if [[ ${1:-} == --region-session ]]; then
+    [[ $# -ge 3 && -n $2 && -n $3 ]] || exit 2
+    shell_path=$2
+    session=$3
+    shift 3
+    trap 'qs -p "$shell_path" ipc call region finished "$session" >/dev/null 2>&1' EXIT
 fi
 
-getdate() {
-    date '+%Y-%m-%d_%H.%M.%S'
-}
-getaudiooutput() {
-    pactl list sources | grep 'Name' | grep 'monitor' | cut -d ' ' -f2
-}
-getactivemonitor() {
-    hyprctl monitors -j | jq -r '.[] | select(.focused == true) | .name'
-}
+# pkill status 1 can also mean a matching process could not be signalled.
+# Only a confirmed absence may start a new selection.
+if pgrep -u "$UID" -x wf-recorder >/dev/null; then
+    pkill -INT -u "$UID" -x wf-recorder || fail "Could not stop the recorder."
+    notice "Stopping recording" "Finishing the video file."
+    exit 0
+else
+    [[ $? == 1 ]] || fail "Could not check the recorder status."
+fi
+[[ ${1:-} == --stop-if-running ]] && exit 1
 
-mkdir -p "$RECORDING_DIR"
-cd "$RECORDING_DIR" || exit
+region=
+sound=false
+fullscreen=false
+while (( $# )); do
+    case "$1" in
+        --region)
+            [[ ${2:-} =~ ^-?[0-9]+,-?[0-9]+[[:space:]][1-9][0-9]*x[1-9][0-9]*$ ]] ||
+                fail "Expected a region such as 20,30 800x600."
+            region=$2
+            shift ;;
+        --fullscreen) fullscreen=true ;;
+        --sound) sound=true ;;
+        *) fail "Unknown recording option." ;;
+    esac
+    shift
+done
+[[ $fullscreen == false || -z $region ]] || fail "Choose a region or a full screen."
 
-# parse --region <value> without modifying $@ so other flags like --fullscreen still work
-ARGS=("$@")
-MANUAL_REGION=""
-SOUND_FLAG=0
-FULLSCREEN_FLAG=0
-for ((i=0;i<${#ARGS[@]};i++)); do
-    if [[ "${ARGS[i]}" == "--region" ]]; then
-        if (( i+1 < ${#ARGS[@]} )); then
-            MANUAL_REGION="${ARGS[i+1]}"
-        else
-            notify-send "Recording cancelled" "No region specified for --region" -a 'Recorder' & disown
+config="${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json"
+directory=
+if [[ -f $config ]]; then
+    directory=$(jq -r '.screenRecord.savePath // empty' "$config") || fail "Could not read recording settings."
+fi
+directory=${directory:-"$HOME/Videos"}
+[[ -d $directory ]] || mkdir -p -- "$directory" || fail "Could not create the recording folder."
+cd -- "$directory" || fail "Could not open the recording folder."
+
+args=(--pixel-format yuv420p -t)
+if $fullscreen; then
+    monitor=$(hyprctl monitors -j | jq -er 'first(.[] | select(.focused == true) | .name)') ||
+        fail "Could not find the focused monitor."
+    [[ -n $monitor ]] || fail "No focused monitor."
+    args+=(-o "$monitor")
+else
+    if [[ -z $region ]]; then
+        if ! region=$(slurp) || [[ -z $region ]]; then
+            notice "Recording cancelled" "Selection was cancelled."
             exit 1
         fi
-    elif [[ "${ARGS[i]}" == "--sound" ]]; then
-        SOUND_FLAG=1
-    elif [[ "${ARGS[i]}" == "--fullscreen" ]]; then
-        FULLSCREEN_FLAG=1
     fi
-done
-
-if pgrep wf-recorder > /dev/null; then
-    notify-send "Recording Stopped" "Stopped" -a 'Recorder' &
-    pkill wf-recorder &
-else
-    if [[ $FULLSCREEN_FLAG -eq 1 ]]; then
-        notify-send "Starting recording" 'recording_'"$(getdate)"'.mp4' -a 'Recorder' & disown
-        if [[ $SOUND_FLAG -eq 1 ]]; then
-            wf-recorder -o "$(getactivemonitor)" --pixel-format yuv420p -f './recording_'"$(getdate)"'.mp4' -t --audio="$(getaudiooutput)"
-        else
-            wf-recorder -o "$(getactivemonitor)" --pixel-format yuv420p -f './recording_'"$(getdate)"'.mp4' -t
-        fi
-    else
-        # If a manual region was provided via --region, use it; otherwise run slurp as before.
-        if [[ -n "$MANUAL_REGION" ]]; then
-            region="$MANUAL_REGION"
-        else
-            if ! region="$(slurp 2>&1)"; then
-                notify-send "Recording cancelled" "Selection was cancelled" -a 'Recorder' & disown
-                exit 1
-            fi
-        fi
-
-        notify-send "Starting recording" 'recording_'"$(getdate)"'.mp4' -a 'Recorder' & disown
-        if [[ $SOUND_FLAG -eq 1 ]]; then
-            wf-recorder --pixel-format yuv420p -f './recording_'"$(getdate)"'.mp4' -t --geometry "$region" --audio="$(getaudiooutput)"
-        else
-            wf-recorder --pixel-format yuv420p -f './recording_'"$(getdate)"'.mp4' -t --geometry "$region"
-        fi
-    fi
+    args+=(--geometry "$region")
 fi
+
+if $sound; then
+    # Select one output monitor, never the microphone or a list of devices.
+    sink=$(pactl get-default-sink) || fail "Could not find the default audio output."
+    [[ -n $sink && $sink != *$'\n'* ]] || fail "No default audio output."
+    args+=("--audio=$sink.monitor")
+fi
+
+printf -v filename 'recording_%(%Y-%m-%d_%H.%M.%S)T.mp4' -1
+if [[ -e $filename ]]; then filename="${filename%.mp4}_$$.mp4"; fi
+notice "Starting recording" "$filename"
+# Wait for finalization so external stops and encoder failures close the
+# correct region border, and a failed encode never gets a success notice.
+wf-recorder "${args[@]}" -f "./$filename"
+result=$?
+if (( result == 0 )) && [[ -s $filename ]]; then
+    notice "Recording saved" "$filename"
+elif (( result != 0 )); then
+    notice "Recording failed" "Recorder exited with status $result."
+else
+    fail "The recorder produced no video file."
+fi
+exit "$result"

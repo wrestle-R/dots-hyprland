@@ -17,6 +17,8 @@ Item { // Notification item area
     readonly property var notificationObject: entry ? Notifications.notifToJSON(entry) : ({
         summary: "", appName: "", body: "", image: "", actions: [], urgency: "normal", notificationId: -1
     })
+    readonly property string formattedBody: NotificationUtils.processNotificationBody(
+        notificationObject.body, notificationObject.appName || notificationObject.summary).replace(/\n/g, "<br/>")
     property bool expanded: false
     property bool onlyNotification: false
     property real fontSize: Appearance.font.pixelSize.small
@@ -24,7 +26,7 @@ Item { // Notification item area
     property real summaryElideRatio: 0.85
 
     property real dragConfirmThreshold: 70 // Drag further to discard notification
-    property real dismissOvershoot: notificationIcon.implicitWidth + 20 // Account for gaps and bouncy animations
+    property real dismissOvershoot: notificationIcon.width + 20 // Account for gaps and bouncy animations
     property var qmlParent: root?.parent?.parent // There's something between this and the parent ListView
     property var parentDragIndex: qmlParent?.dragIndex ?? -1
     property var parentDragDistance: qmlParent?.dragDistance ?? 0
@@ -69,7 +71,7 @@ Item { // Notification item area
     DragManager { // Drag manager
         id: dragManager
         anchors.fill: root
-        anchors.leftMargin: root.expanded ? -notificationIcon.implicitWidth : 0
+        anchors.leftMargin: root.expanded ? -notificationIcon.width : 0
         interactive: expanded
         automaticallyReset: false
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
@@ -98,16 +100,19 @@ Item { // Notification item area
         }
     }
 
-    NotificationAppIcon { // App icon
+    // Keep the drag and dismissal geometry even when no image is shown.
+    Loader {
         id: notificationIcon
-        opacity: (!onlyNotification && notificationObject.image != "" && expanded) ? 1 : 0
+        width: 38
+        height: 38
+        readonly property bool shown: !root.onlyNotification && !!root.notificationObject.image && root.expanded
+        active: shown || opacity > 0
+        opacity: shown ? 1 : 0
         visible: opacity > 0
-
         Behavior on opacity {
             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
         }
-
-        image: notificationObject.image
+        sourceComponent: NotificationAppIcon { image: root.notificationObject.image }
         anchors.right: background.left
         anchors.top: background.top
         anchors.rightMargin: 10
@@ -177,9 +182,7 @@ Item { // Notification item area
                     wrapMode: Text.Wrap // Needed for proper eliding????
                     maximumLineCount: 1
                     textFormat: Text.StyledText
-                    text: {
-                        return NotificationUtils.processNotificationBody(notificationObject.body, notificationObject.appName || notificationObject.summary).replace(/\n/g, "<br/>")
-                    }
+                    text: opacity > 0 ? root.formattedBody : ""
                 }
             }
 
@@ -200,10 +203,7 @@ Item { // Notification item area
                     wrapMode: Text.Wrap
                     elide: Text.ElideRight
                     textFormat: Text.RichText
-                    text: {
-                        return `<style>img{max-width:${expandedContentColumn.width}px;}</style>` + 
-                            `${NotificationUtils.processNotificationBody(notificationObject.body, notificationObject.appName || notificationObject.summary).replace(/\n/g, "<br/>")}`
-                    }
+                    text: `<style>img{max-width:${expandedContentColumn.width}px;}</style>` + root.formattedBody
 
                     onLinkActivated: (link) => {
                         Qt.openUrlExternally(link)

@@ -31,28 +31,33 @@ Scope {
     }
 
     function screenshot() {
+        GlobalStates.cancelRecordingCheck();
         GlobalStates.regionSelectorOpen = true;
     }
 
     function ocr() {
+        GlobalStates.cancelRecordingCheck();
         GlobalStates.regionSelectorOpen = true;
         regionSelectorLoader.item.mediaType = WRegionSelectionPanel.MediaType.Image;
         regionSelectorLoader.item.imageAction = WRegionSelectionPanel.ImageAction.CharRecognition;
     }
 
-    function record() {
-        GlobalStates.regionSelectorOpen = true;
-        regionSelectorLoader.item.mediaType = WRegionSelectionPanel.MediaType.Video;
-        regionSelectorLoader.item.videoAction = WRegionSelectionPanel.VideoAction.Record;
-    }
+    function record() { GlobalStates.toggleRegionRecording(false); }
+    function recordWithSound() { GlobalStates.toggleRegionRecording(true); }
 
-    function recordWithSound() {
-        GlobalStates.regionSelectorOpen = true;
-        regionSelectorLoader.item.mediaType = WRegionSelectionPanel.MediaType.Video;
-        regionSelectorLoader.item.videoAction = WRegionSelectionPanel.VideoAction.RecordWithSound;
+    Connections {
+        target: GlobalStates
+        function onRegionScreenshotRequested() { root.screenshot(); }
+        function onSelectRecordingRegion(sound) {
+            GlobalStates.regionSelectorOpen = true;
+            regionSelectorLoader.item.mediaType = WRegionSelectionPanel.MediaType.Video;
+            regionSelectorLoader.item.videoAction = sound ? WRegionSelectionPanel.VideoAction.RecordWithSound
+                                                        : WRegionSelectionPanel.VideoAction.Record;
+        }
     }
 
     function search() {
+        GlobalStates.cancelRecordingCheck();
         GlobalStates.regionSelectorOpen = true;
         regionSelectorLoader.item.mediaType = WRegionSelectionPanel.MediaType.Image;
         regionSelectorLoader.item.imageAction = WRegionSelectionPanel.ImageAction.Search;

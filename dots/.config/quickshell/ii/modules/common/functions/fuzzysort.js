@@ -299,6 +299,7 @@ var getPrepared = (target) => {
     var targetPrepared = preparedCache.get(target)
     if(targetPrepared !== undefined) return targetPrepared
     targetPrepared = prepare(target)
+    if(preparedCache.size >= 2048) preparedCache.clear()
     preparedCache.set(target, targetPrepared)
     return targetPrepared
 }
@@ -307,6 +308,7 @@ var getPreparedSearch = (search) => {
     var searchPrepared = preparedSearchCache.get(search)
     if(searchPrepared !== undefined) return searchPrepared
     searchPrepared = prepareSearch(search)
+    if(preparedSearchCache.size >= 128) preparedSearchCache.clear()
     preparedSearchCache.set(search, searchPrepared)
     return searchPrepared
 }
@@ -584,7 +586,8 @@ var algorithmSpaces = (preparedSearch, target, allowPartialMatch) => {
 }
 
 // we use this instead of just .normalize('NFD').replace(/[\u0300-\u036f]/g, '') because that screws with japanese characters
-var remove_accents = (str) => str.replace(/\p{Script=Latin}+/gu, match => match.normalize('NFD')).replace(/[\u0300-\u036f]/g, '')
+// ASCII cannot contain accented letters or combining marks.
+var remove_accents = (str) => !/[^\x00-\x7f]/.test(str) ? str : str.replace(/\p{Script=Latin}+/gu, match => match.normalize('NFD')).replace(/[\u0300-\u036f]/g, '')
 
 var prepareLowerInfo = (str) => {
     str = remove_accents(str)
@@ -612,38 +615,24 @@ var prepareLowerInfo = (str) => {
 
     return {lowerCodes:lowerCodes, bitflags:bitflags, containsSpace:containsSpace, _lower:lower}
 }
-var prepareBeginningIndexes = (target) => {
-    var targetLen = target.length
-    var beginningIndexes = []; var beginningIndexesLen = 0
-    var wasUpper = false
-    var wasAlphanum = false
-    for(var i = 0; i < targetLen; ++i) {
-    var targetCode = target.charCodeAt(i)
-    var isUpper = targetCode>=65&&targetCode<=90
-    var isAlphanum = isUpper || targetCode>=97&&targetCode<=122 || targetCode>=48&&targetCode<=57
-    var isBeginning = isUpper && !wasUpper || !wasAlphanum || !isAlphanum
-    wasUpper = isUpper
-    wasAlphanum = isAlphanum
-    if(isBeginning) beginningIndexes[beginningIndexesLen++] = i
-    }
-    return beginningIndexes
-}
+// Each slot points to the next word boundary strictly after that slot.
+// Fill a run when its boundary arrives instead of building a second array.
 var prepareNextBeginningIndexes = (target) => {
     target = remove_accents(target)
-    var targetLen = target.length
-    var beginningIndexes = prepareBeginningIndexes(target)
-    var nextBeginningIndexes = [] // new Array(targetLen)     sparse array is too slow
-    var lastIsBeginning = beginningIndexes[0]
-    var lastIsBeginningI = 0
-    for(var i = 0; i < targetLen; ++i) {
-    if(lastIsBeginning > i) {
-        nextBeginningIndexes[i] = lastIsBeginning
-    } else {
-        lastIsBeginning = beginningIndexes[++lastIsBeginningI]
-        nextBeginningIndexes[i] = lastIsBeginning===undefined ? targetLen : lastIsBeginning
+    var next = []
+    var wasUpper = false, wasAlphanum = false
+    for(var i = 0; i < target.length; ++i) {
+        var code = target.charCodeAt(i)
+        var upper = code >= 65 && code <= 90
+        var alphanum = upper || code >= 97 && code <= 122 || code >= 48 && code <= 57
+        if((upper && !wasUpper) || !wasAlphanum || !alphanum) {
+            while(next.length < i) next.push(i)
+        }
+        wasUpper = upper
+        wasAlphanum = alphanum
     }
-    }
-    return nextBeginningIndexes
+    while(next.length < target.length) next.push(target.length)
+    return next
 }
 
 var preparedCache       = new Map()
@@ -678,5 +667,11 @@ var NULL = null
 var noTarget = prepare('')
 
 // Hacked version of https://github.com/lemire/FastPriorityQueue.js
-var fastpriorityqueue=r=>{var e=[],o=0,a={},v=r=>{for(var a=0,v=e[a],c=1;c<o;){var s=c+1;a=c,s<o&&e[s]._score<e[c]._score&&(a=s),e[a-1>>1]=e[a],c=1+(a<<1)}for(var f=a-1>>1;a>0&&v._score<e[f]._score;f=(a=f)-1>>1)e[a]=e[f];e[a]=v};return a.add=(r=>{var a=o;e[o++]=r;for(var v=a-1>>1;a>0&&r._score<e[v]._score;v=(a=v)-1>>1)e[a]=e[v];e[a]=r}),a.poll=(r=>{if(0!==o){var a=e[0];return e[0]=e[--o],v(),a}}),a.peek=(r=>{if(0!==o)return e[0]}),a.replaceTop=(r=>{e[0]=r,v()}),a}
+var fastpriorityqueue=r=>{var e=[],o=0,a={},v=r=>{for(var a=0,v=e[a],c=1;c<o;){var s=c+1;a=c,s<o&&e[s]._score<e[c]._score&&(a=s),e[a-1>>1]=e[a],c=1+(a<<1)}for(var f=a-1>>1;a>0&&v._score<e[f]._score;f=(a=f)-1>>1)e[a]=e[f];e[a]=v};return a.add=(r=>{var a=o;e[o++]=r;for(var v=a-1>>1;a>0&&r._score<e[v]._score;v=(a=v)-1>>1)e[a]=e[v];e[a]=r}),// Drop each consumed target from the shared heap, including the last one.
+a.poll=()=>{
+    if(!o) return
+    var result=e[0], last=e.pop()
+    if(--o) { e[0]=last; v() }
+    return result
+},a.peek=(r=>{if(0!==o)return e[0]}),a.replaceTop=(r=>{e[0]=r,v()}),a}
 var q = fastpriorityqueue() // reuse this

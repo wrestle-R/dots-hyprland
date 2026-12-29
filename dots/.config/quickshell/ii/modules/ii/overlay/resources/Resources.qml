@@ -13,28 +13,12 @@ import qs.modules.ii.overlay
 
 StyledOverlayWidget {
     id: root
-    Component.onCompleted: ResourceUsage.requestCpuFrequency()
     minimumWidth: 300
     minimumHeight: 200
-    property list<var> resources: [
-        {
-            "icon": "planner_review",
-            "name": Translation.tr("CPU"),
-            "history": ResourceUsage.cpuUsageHistory,
-            "maxAvailableString": ResourceUsage.maxAvailableCpuString
-        },
-        {
-            "icon": "memory",
-            "name": Translation.tr("RAM"),
-            "history": ResourceUsage.memoryUsageHistory,
-            "maxAvailableString": ResourceUsage.maxAvailableMemoryString
-        },
-        {
-            "icon": "swap_horiz",
-            "name": Translation.tr("Swap"),
-            "history": ResourceUsage.swapUsageHistory,
-            "maxAvailableString": ResourceUsage.maxAvailableSwapString
-        },
+    readonly property var resources: [
+        {icon: "planner_review", name: Translation.tr("CPU")},
+        {icon: "memory", name: Translation.tr("RAM")},
+        {icon: "swap_horiz", name: Translation.tr("Swap")}
     ]
 
     contentItem: OverlayBackground {
@@ -53,8 +37,10 @@ StyledOverlayWidget {
                 id: tabBar
 
                 currentIndex: Persistent.states.overlay.resources.tabIndex
+                Component.onCompleted: if (currentIndex === 0) ResourceUsage.requestCpuFrequency()
                 onCurrentIndexChanged: {
-                    Persistent.states.overlay.resources.tabIndex = tabBar.currentIndex;
+                    if (currentIndex >= 0) Persistent.states.overlay.resources.tabIndex = currentIndex
+                    if (currentIndex === 0) ResourceUsage.requestCpuFrequency()
                 }
 
                 Repeater {
@@ -70,15 +56,29 @@ StyledOverlayWidget {
 
             ResourceSummary {
                 Layout.margins: 8
-                history: root.resources[tabBar.currentIndex]?.history ?? []
-                maxAvailableString: root.resources[tabBar.currentIndex]?.maxAvailableString ?? "--"
+                history: {
+                    switch (tabBar.currentIndex) {
+                    case 0: return ResourceUsage.cpuUsageHistory
+                    case 1: return ResourceUsage.memoryUsageHistory
+                    case 2: return ResourceUsage.swapUsageHistory
+                    default: return []
+                    }
+                }
+                maxAvailableString: {
+                    switch (tabBar.currentIndex) {
+                    case 0: return ResourceUsage.maxAvailableCpuString
+                    case 1: return ResourceUsage.maxAvailableMemoryString
+                    case 2: return ResourceUsage.maxAvailableSwapString
+                    default: return "--"
+                    }
+                }
             }
         }
     }
 
     component ResourceSummary: RowLayout {
         id: resourceSummary
-        required property list<real> history
+        required property var history
         required property string maxAvailableString
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -87,7 +87,9 @@ StyledOverlayWidget {
         ColumnLayout {
             spacing: 2
             StyledText {
-                text: (resourceSummary.history[resourceSummary.history.length - 1] * 100).toFixed(1) + "%"
+                text: resourceSummary.history.length
+                    ? (resourceSummary.history[resourceSummary.history.length - 1] * 100).toFixed(1) + "%"
+                    : "—"
                 font {
                     family: Appearance.font.family.numbers
                     variableAxes: Appearance.font.variableAxes.numbers
@@ -123,7 +125,7 @@ StyledOverlayWidget {
             }
             Graph {
                 anchors.fill: parent
-                values: root.resources[tabBar.currentIndex]?.history ?? []
+                values: resourceSummary.history
                 points: ResourceUsage.historyLength
                 alignment: Graph.Alignment.Right
             }

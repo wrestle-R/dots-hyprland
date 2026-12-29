@@ -9,6 +9,18 @@ import Quickshell
 
 Item {
     id: stopwatchTab
+    property bool registered: false
+    readonly property bool shown: SwipeView.isCurrentItem && visible && (QsWindow.window?.visible ?? false)
+    function registerView(active) {
+        if (registered === active) return
+        registered = active
+        TimerService.stopwatchViews += active ? 1 : -1
+        if (active && TimerService.stopwatchRunning) TimerService.refreshStopwatch()
+    }
+    onShownChanged: registerView(shown)
+    Component.onCompleted: registerView(shown)
+    Component.onDestruction: registerView(false)
+    readonly property int wholeSeconds: Math.floor(TimerService.stopwatchTime / 100)
     Layout.fillWidth: true
     Layout.fillHeight: true
 
@@ -55,7 +67,7 @@ Item {
                 font.pixelSize: 40
                 color: Appearance.m3colors.m3onSurface
                 text: {
-                    let totalSeconds = Math.floor(TimerService.stopwatchTime) / 100
+                    let totalSeconds = stopwatchTab.wholeSeconds
                     let minutes = Math.floor(totalSeconds / 60).toString().padStart(2, '0')
                     let seconds = Math.floor(totalSeconds % 60).toString().padStart(2, '0')
                     return `${minutes}:${seconds}`

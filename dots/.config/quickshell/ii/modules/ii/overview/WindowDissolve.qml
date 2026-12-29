@@ -28,7 +28,7 @@ Scope {
         for (const source of ToplevelManager.toplevels.values) {
             const win = HyprlandData.clientForToplevel(source);
             if (!win?.mapped || win.hidden || !win.workspace || !win.at || !win.size) continue;
-            const monitor = HyprlandData.monitors.find(m => m.id === win.monitor);
+            const monitor = HyprlandData.monitorsById[win.monitor];
             if (!monitor || !(win.pinned || win.workspace.id === monitor.activeWorkspace?.id ||
                              win.workspace.id === monitor.specialWorkspace?.id)) continue;
             const pixels = win.size[0] * win.size[1] * (monitor.scale ?? 1) ** 2;

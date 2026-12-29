@@ -18,6 +18,29 @@ def center_crop(img, target_w, target_h):
     y2 = y1 + target_h
     return img[y1:y2, x1:x2]
 
+def variance_tiles(tables, width, height, x0, y0, xmax, ymax, stride):
+    """Yield row-major blocks of candidate variances with bounded scratch space."""
+    area = width * height
+    xs = slice(x0, xmax + 1, stride)
+    right = slice(x0 + width, xmax + width + 1, stride)
+    for top in range(y0, ymax + 1, 64 * stride):
+        stop = min(top + 64 * stride, ymax + 1)
+        ys = slice(top, stop, stride)
+        bottom = slice(top + height, stop + height, stride)
+
+        def averages(table):
+            values = table[bottom, right] - table[bottom, xs]
+            values -= table[ys, right]
+            values += table[ys, xs]
+            values /= area
+            return values
+
+        mean = averages(tables[0])
+        variance = averages(tables[1])
+        variance -= np.square(mean)
+        yield top, variance
+
+
 def find_least_busy_region(image_path, region_width=300, region_height=200, screen_width=None, screen_height=None, verbose=False, stride=2, screen_mode="fill", horizontal_padding=50, vertical_padding=50, busiest=False):
     img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
     if img is None:
@@ -42,8 +65,7 @@ def find_least_busy_region(image_path, region_width=300, region_height=200, scre
     else:
         if verbose:
             print(f"Using original image size: {orig_w}x{orig_h}")
-    arr = img.astype(np.float64)
-    h, w = arr.shape
+    h, w = img.shape
     # Validate & adjust stride
     stride = max(1, int(stride) if stride else 1)
     # Adjust region size if it does not fit given padding
@@ -63,52 +85,22 @@ def find_least_busy_region(image_path, region_width=300, region_height=200, scre
         if verbose:
             print(f"Requested region_height {region_height} too large; clamping to {max_region_h}")
         region_height = max_region_h
-    # Use OpenCV's integral for fast computation
-    integral = cv2.integral(arr, sdepth=cv2.CV_64F)[1:,1:]
-    integral_sq = cv2.integral(arr**2, sdepth=cv2.CV_64F)[1:,1:]
-    def region_sum(ii, x1, y1, x2, y2):
-        # Assume bounds have been checked before calling
-        total = ii[y2, x2]
-        if x1 > 0:
-            total -= ii[y2, x1-1]
-        if y1 > 0:
-            total -= ii[y1-1, x2]
-        if x1 > 0 and y1 > 0:
-            total += ii[y1-1, x1-1]
-        return total
-    min_var = None
-    max_var = None
-    min_coords = (horizontal_padding, vertical_padding)
-    max_coords = (horizontal_padding, vertical_padding)
-    area = region_width * region_height
-    x_start = horizontal_padding
-    y_start = vertical_padding
-    x_end = w - region_width - horizontal_padding + 1
-    y_end = h - region_height - vertical_padding + 1
-    if x_end < x_start:
-        x_end = x_start
-    if y_end < y_start:
-        y_end = y_start
-    for y in range(y_start, y_end + 1, stride):
-        for x in range(x_start, x_end + 1, stride):
-            x1, y1 = x, y
-            x2, y2 = x + region_width - 1, y + region_height - 1
-            if x2 >= w or y2 >= h:
-                continue  # Skip out-of-bounds window
-            s = region_sum(integral, x1, y1, x2, y2)
-            s2 = region_sum(integral_sq, x1, y1, x2, y2)
-            mean = s / area
-            var = (s2 / area) - (mean ** 2)
-            if (min_var is None) or (var < min_var):
-                min_var = var
-                min_coords = (x, y)
-            if (max_var is None) or (var > max_var):
-                max_var = var
-                max_coords = (x, y)
-    if busiest:
-        return max_coords, max_var
-    else:
-        return min_coords, min_var
+    # One pass over the grayscale bytes. Retain the zero border for slices.
+    tables = cv2.integral2(img, sdepth=cv2.CV_64F, sqdepth=cv2.CV_64F)
+    # Preserve the original inclusive last position, capped at the image edge.
+    xmax = min(w - region_width, w - region_width - horizontal_padding + 1)
+    ymax = min(h - region_height, h - region_height - vertical_padding + 1)
+    best = None
+    choose = np.argmax if busiest else np.argmin
+    for top, variance in variance_tiles(tables, region_width, region_height,
+                                        horizontal_padding, vertical_padding, xmax, ymax, stride):
+        iy, ix = divmod(int(choose(variance)), variance.shape[1])
+        value = float(variance[iy, ix])
+        if best is None or (value > best if busiest else value < best):
+            best = value
+            coords = (horizontal_padding + ix * stride, top + iy * stride)
+    return coords, best
+
 
 def find_largest_region(image_path, screen_width=None, screen_height=None, verbose=False, stride=2, screen_mode="fill", threshold=100.0, aspect_ratio=1.0, horizontal_padding=50, vertical_padding=50):
     img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
@@ -135,26 +127,14 @@ def find_largest_region(image_path, screen_width=None, screen_height=None, verbo
     else:
         if verbose:
             print(f"Using original image size: {orig_w}x{orig_h}")
-    arr = img.astype(np.float64)
-    h, w = arr.shape
+    h, w = img.shape
     stride = max(1, int(stride) if stride else 1)
     threshold = max(0.0, float(threshold))
     # Adjust padding if image too small
     if horizontal_padding * 2 >= w or vertical_padding * 2 >= h:
         horizontal_padding = max(0, min(horizontal_padding, (w - 1) // 2))
         vertical_padding = max(0, min(vertical_padding, (h - 1) // 2))
-    # Use OpenCV's integral for fast computation
-    integral = cv2.integral(arr, sdepth=cv2.CV_64F)[1:,1:]
-    integral_sq = cv2.integral(arr**2, sdepth=cv2.CV_64F)[1:,1:]
-    def region_sum(ii, x1, y1, x2, y2):
-        total = ii[y2, x2]
-        if x1 > 0:
-            total -= ii[y2, x1-1]
-        if y1 > 0:
-            total -= ii[y1-1, x2]
-        if x1 > 0 and y1 > 0:
-            total += ii[y1-1, x1-1]
-        return total
+    tables = cv2.integral2(img, sdepth=cv2.CV_64F, sqdepth=cv2.CV_64F)
     min_size = 10
     # Determine maximum feasible size respecting padding
     effective_w = w - 2 * horizontal_padding
@@ -184,26 +164,16 @@ def find_largest_region(image_path, screen_width=None, screen_height=None, verbo
             max_size = mid - 1
             continue
         found = False
-        x_start = horizontal_padding
-        y_start = vertical_padding
-        x_end = w - region_w - horizontal_padding
-        y_end = h - region_h - vertical_padding
-        for y in range(y_start, y_end + 1, stride):
-            for x in range(x_start, x_end + 1, stride):
-                x1, y1 = x, y
-                x2, y2 = x + region_w - 1, y + region_h - 1
-                if x2 >= w or y2 >= h:
-                    continue
-                s = region_sum(integral, x1, y1, x2, y2)
-                s2 = region_sum(integral_sq, x1, y1, x2, y2)
-                area = region_w * region_h
-                mean = s / area
-                var = (s2 / area) - (mean ** 2)
-                if var <= threshold:
-                    found = True
-                    best = (x, y, region_w, region_h, var)
-                    break
-            if found:
+        for top, variance in variance_tiles(tables, region_w, region_h,
+                                            horizontal_padding, vertical_padding,
+                                            w - region_w - horizontal_padding,
+                                            h - region_h - vertical_padding, stride):
+            eligible = variance <= threshold
+            if eligible.any():
+                iy, ix = divmod(int(eligible.argmax()), eligible.shape[1])
+                best = (horizontal_padding + ix * stride, top + iy * stride,
+                        region_w, region_h, float(variance[iy, ix]))
+                found = True
                 break
         if found:
             min_size = mid + 1

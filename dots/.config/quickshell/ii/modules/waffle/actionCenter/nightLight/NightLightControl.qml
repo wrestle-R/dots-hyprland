@@ -89,7 +89,7 @@ Item {
             iconName: WIcons.nightLightIcon
             checked: Hyprsunset.temperatureActive
             onCheckedChanged: {
-                Hyprsunset.toggleTemperature(checked);
+                if (checked !== Hyprsunset.temperatureActive) Hyprsunset.toggleTemperature(checked);
             }
         }
 

@@ -16,53 +16,41 @@ if [ ! -d "$STATE_DIR"/user/generated ]; then
 fi
 cd "$CONFIG_DIR" || exit
 
-colornames=''
-colorstrings=''
-colorlist=()
-colorvalues=()
-
-colornames=$(cat $STATE_DIR/user/generated/material_colors.scss | cut -d: -f1)
-colorstrings=$(cat $STATE_DIR/user/generated/material_colors.scss | cut -d: -f2 | cut -d ' ' -f2 | cut -d ";" -f1)
-IFS=$'\n'
-colorlist=($colornames)     # Array of color names
-colorvalues=($colorstrings) # Array of color values
-
-apply_kitty() {  
-  # Check if terminal escape sequence template exists
-  if [ ! -f "$SCRIPT_DIR/terminal/kitty-theme.conf" ]; then
-    echo "Template file not found for Kitty theme. Skipping that."
-    return
+# Parse only SCSS color declarations. Keep rendered files private until complete.
+render_palette() {
+  local name="$1" dir="$STATE_DIR/user/generated/terminal" tmp
+  mkdir -p "$dir" || return 1
+  tmp=$(mktemp "$dir/.$name.XXXXXXXX") || return 1
+  if gawk -v alpha="$term_alpha" '
+    NR == FNR {
+      if ($1 ~ /^\$[[:alnum:]_]+:$/ && $2 ~ /^#[[:xdigit:]]+;$/)
+        colors[substr($1, 2, length($1)-2)] = substr($2, 2, length($2)-2)
+      next
+    }
+    {
+      while (match($0, /\$[[:alnum:]_]+ #/)) {
+        key = substr($0, RSTART+1, RLENGTH-3)
+        if (!(key in colors)) exit 1
+        $0 = substr($0, 1, RSTART-1) colors[key] substr($0, RSTART+RLENGTH)
+      }
+      gsub(/\$alpha/, alpha)
+      printf "%s%s", $0, RT
+    }
+  ' "$STATE_DIR/user/generated/material_colors.scss" "$SCRIPT_DIR/terminal/$name" >"$tmp" && [[ -s "$tmp" ]]; then
+    mv -f "$tmp" "$dir/$name" && return 0
   fi
-  # Copy template
-  mkdir -p "$STATE_DIR"/user/generated/terminal
-  cp "$SCRIPT_DIR/terminal/kitty-theme.conf" "$STATE_DIR"/user/generated/terminal/kitty-theme.conf
-  # Apply colors
-  for i in "${!colorlist[@]}"; do
-    sed -i "s/${colorlist[$i]} #/${colorvalues[$i]#\#}/g" "$STATE_DIR"/user/generated/terminal/kitty-theme.conf
-  done
+  rm -f "$tmp"
+  return 1
+}
 
-  # Reload
-  if ! pgrep -f kitty >/dev/null; then
-    return
-  fi
-  kill -SIGUSR1 $(pidof kitty)
+apply_kitty() {
+  render_palette kitty-theme.conf || return
+
+  pkill -USR1 -u "$UID" -x kitty || true
 }
 
 apply_anyterm() {
-  # Check if terminal escape sequence template exists
-  if [ ! -f "$SCRIPT_DIR/terminal/sequences.txt" ]; then
-    echo "Template file not found for Terminal. Skipping that."
-    return
-  fi
-  # Copy template
-  mkdir -p "$STATE_DIR"/user/generated/terminal
-  cp "$SCRIPT_DIR/terminal/sequences.txt" "$STATE_DIR"/user/generated/terminal/sequences.txt
-  # Apply colors
-  for i in "${!colorlist[@]}"; do
-    sed -i "s/${colorlist[$i]} #/${colorvalues[$i]#\#}/g" "$STATE_DIR"/user/generated/terminal/sequences.txt
-  done
-
-  sed -i "s/\$alpha/$term_alpha/g" "$STATE_DIR/user/generated/terminal/sequences.txt"
+  render_palette sequences.txt || return
 
   for file in /dev/pts/*; do
     if [[ $file =~ ^/dev/pts/[0-9]+$ ]]; then

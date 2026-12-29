@@ -104,66 +104,59 @@ Slider {
         anchors.horizontalCenter: parent.horizontalCenter
         width: root.width
         implicitHeight: trackWidth
-        property var normalized: root.dividerValues.map(v => (v - root.from) / (root.to - root.from))
-        property var filtered: normalized.filter(v => Math.abs(v - root.visualPosition) * effectiveDraggingWidth > handleMargins + handleWidth / 2 - dividerMargins)
-        property var leftValues: [0, ...filtered.filter(v => v < root.visualPosition), root.visualPosition]
-        property var rightValues: [root.visualPosition, ...filtered.filter(v => v > root.visualPosition), 1]
-        property var leftWidths: leftValues.map((v, i, a) => a[i + 1] - v).slice(0, -1)
-        property var rightWidths: rightValues.map((v, i, a) => a[i + 1] - v).slice(0, -1)
-
-        // Fill left
-        Repeater {
-            model: background.leftWidths.length
-
-            Loader {
-                required property real index
-                anchors.verticalCenter: background.verticalCenter
-                property real leftMargin: index > 0 ? root.dividerMargins : 0
-                property real rightMargin: index < background.leftWidths.length - 1 ? root.dividerMargins : root.handleMargins
-                x: background.leftValues[index] * root.effectiveDraggingWidth + leftMargin + (index > 0 ? leftPadding : 0)
-                width: background.leftWidths[index] * root.effectiveDraggingWidth - leftMargin - rightMargin - (index === background.leftWidths.length - 1 ? handleWidth / 2 : 0) + (index === 0 ? leftPadding : 0)
-                height: root.trackWidth
-                active: !root.wavy
-                sourceComponent: Rectangle {
-                    color: root.highlightColor
-                    topLeftRadius: index === 0 ? root.trackRadius : root.unsharpenRadius
-                    bottomLeftRadius: index === 0 ? root.trackRadius : root.unsharpenRadius
-                    topRightRadius: root.unsharpenRadius
-                    bottomRightRadius: root.unsharpenRadius
-                }
+        // Undivided tracks follow the handle directly, with no per-frame arrays.
+        readonly property var segments: {
+            if (!root.dividerValues.length) return null;
+            const left = [0], right = [root.visualPosition];
+            const clearance = root.handleMargins + root.handleWidth / 2 - root.dividerMargins;
+            for (const value of root.dividerValues) {
+                const v = (value - root.from) / (root.to - root.from);
+                if (Math.abs(v - root.visualPosition) * root.effectiveDraggingWidth <= clearance) continue;
+                if (v < root.visualPosition) left.push(v);
+                if (v > root.visualPosition) right.push(v);
             }
+            left.push(root.visualPosition);
+            right.push(1);
+            return {left, right};
         }
+        readonly property int leftCount: segments ? segments.left.length - 1 : 1
+        readonly property int rightCount: segments ? segments.right.length - 1 : 1
 
+        // A segment has exactly one active fill, including during play/pause.
         Repeater {
-            model: background.leftWidths.length
+            model: background.leftCount
 
             Loader {
+                id: fillSegment
                 required property int index
                 anchors.verticalCenter: background.verticalCenter
-                property real leftMargin: index > 0 ? root.dividerMargins : 0
-                property real rightMargin: index < background.leftWidths.length - 1 ? root.dividerMargins : root.handleMargins
-                x: background.leftValues[index] * root.effectiveDraggingWidth + leftMargin + (index > 0 ? leftPadding : 0)
-                width: background.leftWidths[index] * root.effectiveDraggingWidth - leftMargin - rightMargin - (index === background.leftWidths.length - 1 ? handleWidth / 2 : 0) + (index === 0 ? leftPadding : 0)
-                height: root.height
-                active: root.wavy
-                sourceComponent: WavyLine {
-                    id: wavyFill
-                    frequency: root.waveFrequency
-                    fullLength: root.width
-                    color: root.highlightColor
-                    amplitudeMultiplier: root.wavy ? 0.5 : 0
-                    width: parent.width
-                    height: root.trackWidth
-                    Connections {
-                        target: root
-                        function onValueChanged() { wavyFill.requestPaint(); }
-                        function onHighlightColorChanged() { wavyFill.requestPaint(); }
+                readonly property var points: background.segments?.left
+                readonly property real start: points ? points[index] : 0
+                readonly property real end: points ? points[index + 1] : root.visualPosition
+                readonly property bool last: index === background.leftCount - 1
+                x: start * root.effectiveDraggingWidth + (index > 0 ? root.dividerMargins + root.leftPadding : 0)
+                width: end * root.effectiveDraggingWidth + root.leftPadding - x
+                    - (last ? root.handleMargins + root.handleWidth / 2 : root.dividerMargins)
+                height: root.wavy ? root.height : root.trackWidth
+                sourceComponent: root.wavy ? wave : solid
+
+                Component {
+                    id: solid
+                    Rectangle {
+                        color: root.highlightColor
+                        topLeftRadius: fillSegment.index === 0 ? root.trackRadius : root.unsharpenRadius
+                        bottomLeftRadius: fillSegment.index === 0 ? root.trackRadius : root.unsharpenRadius
+                        topRightRadius: root.unsharpenRadius
+                        bottomRightRadius: root.unsharpenRadius
                     }
-                    FrameAnimation {
-                        running: root.animateWave
-                        onTriggered: {
-                            wavyFill.requestPaint()
-                        }
+                }
+                Component {
+                    id: wave
+                    WavyLine {
+                        frequency: root.waveFrequency
+                        fullLength: root.width
+                        color: root.highlightColor
+                        animateWave: root.animateWave && root.opacity > 0
                     }
                 }
             }
@@ -171,19 +164,23 @@ Slider {
 
         // Fill right
         Repeater {
-            model: background.rightWidths.length
+            model: background.rightCount
 
             Rectangle {
                 required property int index
                 anchors.verticalCenter: background.verticalCenter
-                property real leftMargin: index > 0 ? root.dividerMargins : root.handleMargins
-                property real rightMargin: index < background.rightWidths.length - 1 ? root.dividerMargins : 0
-                x: background.rightValues[index] * root.effectiveDraggingWidth + leftMargin + (index === 0 ? handleWidth / 2 : 0) + leftPadding
-                width: background.rightWidths[index] * root.effectiveDraggingWidth - leftMargin - rightMargin - (index === 0 ? handleWidth / 2 : 0) + (index === background.rightWidths.length - 1 ? rightPadding : 0)
+                readonly property var points: background.segments?.right
+                readonly property real start: points ? points[index] : root.visualPosition
+                readonly property real end: points ? points[index + 1] : 1
+                readonly property bool last: index === background.rightCount - 1
+                x: start * root.effectiveDraggingWidth + root.leftPadding
+                    + (index > 0 ? root.dividerMargins : root.handleMargins + root.handleWidth / 2)
+                width: end * root.effectiveDraggingWidth + root.leftPadding - x
+                    + (last ? root.rightPadding : -root.dividerMargins)
                 height: trackWidth
                 color: root.trackColor
-                topRightRadius: index === background.rightWidths.length - 1 ? root.trackRadius : root.unsharpenRadius
-                bottomRightRadius: index === background.rightWidths.length - 1 ? root.trackRadius : root.unsharpenRadius
+                topRightRadius: last ? root.trackRadius : root.unsharpenRadius
+                bottomRightRadius: last ? root.trackRadius : root.unsharpenRadius
                 topLeftRadius: root.unsharpenRadius
                 bottomLeftRadius: root.unsharpenRadius
             }

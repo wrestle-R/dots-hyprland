@@ -6,7 +6,7 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 
 /**
- * Thumbnail image. It currently generates to the right place at the right size, but does not handle metadata/maintenance on modification.
+ * Thumbnail image. The helper refreshes stale files and publishes them atomically.
  * See Freedesktop's spec: https://specifications.freedesktop.org/thumbnail-spec/thumbnail-spec-latest.html
  */
 StyledImage {
@@ -17,7 +17,7 @@ StyledImage {
     property string thumbnailSizeName: Images.thumbnailSizeNameForDimensions(sourceSize.width, sourceSize.height)
     property string thumbnailPath: {
         if (sourcePath.length == 0) return;
-        const resolvedUrlWithoutFileProtocol = FileUtils.trimFileProtocol(`${Qt.resolvedUrl(sourcePath)}`);
+        const resolvedUrlWithoutFileProtocol = sourcePath.startsWith("/") ? sourcePath : FileUtils.trimFileProtocol(`${Qt.resolvedUrl(sourcePath)}`);
         const encodedUrlWithoutFileProtocol = resolvedUrlWithoutFileProtocol.split("/").map(part => encodeURIComponent(part)).join("/");
         const md5Hash = Qt.md5(`file://${encodedUrlWithoutFileProtocol}`);
         return `${Directories.genericCache}/thumbnails/${thumbnailSizeName}/${md5Hash}.png`;
@@ -33,23 +33,33 @@ StyledImage {
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
     }
 
-    onSourceSizeChanged: {
-        if (!root.generateThumbnail) return;
-        thumbnailGeneration.running = false;
-        thumbnailGeneration.running = true;
+    onThumbnailPathChanged: generateDelay.restart()
+    Timer {
+        id: generateDelay
+        interval: 100
+        onTriggered: {
+            if (!root.generateThumbnail || !root.sourcePath || !root.thumbnailPath) return;
+            if (thumbnailGeneration.running) {
+                restart();
+                return;
+            }
+            thumbnailGeneration.updated = false
+            thumbnailGeneration.output = FileUtils.trimFileProtocol(root.thumbnailPath);
+            thumbnailGeneration.exec([FileUtils.trimFileProtocol(Directories.scriptPath) + "/thumbnails/generate-thumbnails-magick.sh",
+                "--size", root.thumbnailSizeName, "--file", FileUtils.trimFileProtocol(root.sourcePath)])
+        }
     }
     Process {
         id: thumbnailGeneration
-        command: {
-            const maxSize = Images.thumbnailSizes[root.thumbnailSizeName];
-            return ["bash", "-c", 
-                `[ -f '${FileUtils.trimFileProtocol(root.thumbnailPath)}' ] && exit 0 || { magick '${root.sourcePath}' -resize ${maxSize}x${maxSize} '${FileUtils.trimFileProtocol(root.thumbnailPath)}' && exit 1; }`
-            ]
+        property string output
+        property bool updated: false
+        stdout: SplitParser {
+            onRead: line => { if (line.startsWith("FILE ")) thumbnailGeneration.updated = true }
         }
         onExited: (exitCode, exitStatus) => {
-            if (exitCode === 1) { // Force reload if thumbnail had to be generated
+            if (exitCode === 0 && (updated || root.status === Image.Error) && output === FileUtils.trimFileProtocol(root.thumbnailPath)) { // Force reload if thumbnail had to be generated
                 root.source = "";
-                root.source = root.thumbnailPath; // Force reload
+                root.source = Qt.binding(() => root.thumbnailPath); // Force reload
             }
         }
     }

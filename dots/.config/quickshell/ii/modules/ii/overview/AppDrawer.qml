@@ -94,6 +94,8 @@ ColumnLayout {
         implicitHeight: drawer.expanded ? Math.min(4, Math.ceil(count / drawer.columns)) * cellHeight : cellHeight
         cellWidth: width / drawer.columns
         cellHeight: 86
+        reuseItems: true
+        cacheBuffer: 2 * cellHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: drawer.expanded ? drawer.catalog : drawer.quickApps
@@ -105,6 +107,10 @@ ColumnLayout {
         Keys.onEnterPressed: currentItem?.clicked()
         delegate: RippleButton {
             id: tile
+            GridView.onPooled: {
+                down = undefined
+                if (typeof tile.cancelRipple === "function") tile.cancelRipple()
+            }
             required property var modelData
             width: grid.cellWidth
             height: grid.cellHeight

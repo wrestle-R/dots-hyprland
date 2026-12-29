@@ -28,7 +28,6 @@ thumbnail_size_map = {
 factory = None
 logger.remove()
 logger.add(sys.stdout, level="INFO")
-logger.add("/tmp/thumbgen.log", level="DEBUG", rotation="100 MB")
 
 def make_thumbnail(fpath: str) -> bool:
     mtime = os.path.getmtime(fpath)
@@ -68,7 +67,8 @@ def thumbnail_folder(*, dir_path: Path, workers: int, only_images: bool, recursi
         with Pool(processes=workers) as p:
             for result in p.imap(make_thumbnail, all_files):
                 completed += 1
-                print(f"PROGRESS {completed}/{total} FILE {all_files[completed-1]}")
+                changed = f" FILE {all_files[completed-1]}" if result else ""
+                print(f"PROGRESS {completed}/{total}{changed}", flush=True)
                 sys.stdout.flush()
     else:
         with Pool(processes=workers) as p:
@@ -107,7 +107,7 @@ def get_all_files(*, dir_path: Path, recursive: bool) -> List[Path]:
 @click.option("-r", "--recursive", is_flag=True, default=False, help="Whether to recursively look for files")
 @click.option("--machine_progress", is_flag=True, default=False, help="Print machine-readable progress lines instead of a progress bar")
 def main(img_dirs: str, size: str, workers: str, only_images: bool, recursive: bool, machine_progress: bool) -> None:
-    img_dirs = [Path(img_dir) for img_dir in img_dirs.split()]
+    img_dirs = [Path(img_dirs)] if Path(img_dirs).is_dir() else [Path(img_dir) for img_dir in img_dirs.split()]
     global factory
     factory = GnomeDesktop.DesktopThumbnailFactory.new(thumbnail_size_map[size])
     for img_dir in img_dirs:

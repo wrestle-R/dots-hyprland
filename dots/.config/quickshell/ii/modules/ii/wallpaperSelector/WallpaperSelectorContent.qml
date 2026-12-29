@@ -16,17 +16,21 @@ MouseArea {
     property real previewCellAspectRatio: 4 / 3
     property bool useDarkMode: Appearance.m3colors.darkmode
 
-    function updateThumbnails() {
-        const totalImageMargin = (Appearance.sizes.wallpaperSelectorItemMargins + Appearance.sizes.wallpaperSelectorItemPadding) * 2;
-        const thumbnailSizeName = Images.thumbnailSizeNameForDimensions(grid.cellWidth - totalImageMargin, grid.cellHeight - totalImageMargin);
-        Wallpapers.generateThumbnail(thumbnailSizeName);
+    readonly property string thumbnailSize: {
+        const margin = (Appearance.sizes.wallpaperSelectorItemMargins + Appearance.sizes.wallpaperSelectorItemPadding) * 2
+        const scale = QsWindow.window?.devicePixelRatio ?? 1
+        return Images.thumbnailSizeNameForDimensions(Math.ceil((grid.cellWidth - margin) * scale),
+                                                     Math.ceil((grid.cellHeight - margin) * scale))
     }
-
+    Timer {
+        id: thumbnailDelay
+        interval: 60
+        onTriggered: if (grid.cellWidth > 0) Wallpapers.generateThumbnail(root.thumbnailSize)
+    }
+    onThumbnailSizeChanged: thumbnailDelay.restart()
     Connections {
         target: Wallpapers
-        function onDirectoryChanged() {
-            root.updateThumbnails();
-        }
+        function onDirectoryChanged() { thumbnailDelay.restart() }
     }
 
     function handleFilePasting(event) {
@@ -40,11 +44,9 @@ MouseArea {
         }
     }
 
-    function selectWallpaperPath(filePath) {
-        if (filePath && filePath.length > 0) {
-            Wallpapers.select(filePath, root.useDarkMode);
-            filterField.text = "";
-        }
+    Component.onCompleted: Wallpapers.browse()
+    function selectWallpaper(index) {
+        if (Wallpapers.selectIndex(index, root.useDarkMode)) filterField.text = "";
     }
 
     acceptedButtons: Qt.BackButton | Qt.ForwardButton
@@ -283,7 +285,7 @@ MouseArea {
 
                     GridView {
                         id: grid
-                        visible: Wallpapers.folderModel.count > 0
+                        visible: count > 0
 
                         readonly property int columns: root.columns
                         readonly property int rows: Math.max(1, Math.ceil(count / columns))
@@ -300,25 +302,26 @@ MouseArea {
                         ScrollBar.vertical: StyledScrollBar {}
 
                         Component.onCompleted: {
-                            root.updateThumbnails();
+                            thumbnailDelay.restart();
                         }
 
                         function moveSelection(delta) {
-                            currentIndex = Math.max(0, Math.min(grid.model.count - 1, currentIndex + delta));
+                            currentIndex = Math.max(0, Math.min(grid.count - 1, currentIndex + delta));
                             positionViewAtIndex(currentIndex, GridView.Contain);
                         }
 
                         function activateCurrent() {
-                            const filePath = grid.model.get(currentIndex, "filePath");
-                            root.selectWallpaperPath(filePath);
+                            root.selectWallpaper(currentIndex);
                         }
 
                         model: Wallpapers.folderModel
                         onModelChanged: currentIndex = 0
+                        onCountChanged: if (currentIndex >= count) currentIndex = Math.max(0, count - 1)
                         delegate: WallpaperDirectoryItem {
                             required property var modelData
                             required property int index
                             fileModelData: modelData
+                            thumbnailSize: root.thumbnailSize
                             width: grid.cellWidth
                             height: grid.cellHeight
                             colBackground: (index === grid?.currentIndex || containsMouse) ? Appearance.colors.colPrimary : (fileModelData.filePath === Config.options.background.wallpaperPath) ? Appearance.colors.colSecondaryContainer : ColorUtils.transparentize(Appearance.colors.colPrimaryContainer)
@@ -329,7 +332,7 @@ MouseArea {
                             }
 
                             onActivated: {
-                                root.selectWallpaperPath(fileModelData.filePath);
+                                root.selectWallpaper(index);
                             }
                         }
 

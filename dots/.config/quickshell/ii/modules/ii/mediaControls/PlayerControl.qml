@@ -21,7 +21,7 @@ Item { // Player instance
     property string artFilePath: `${artDownloadLocation}/${artFileName}`
     property color artDominantColor: ColorUtils.mix((colorQuantizer?.colors[0] ?? Appearance.colors.colPrimary), Appearance.colors.colPrimaryContainer, 0.8) || Appearance.m3colors.m3secondaryContainer
     property bool downloaded: false
-    property list<real> visualizerPoints: []
+    property var visualizerPoints: []
     property real maxVisualizerValue: 1000 // Max value in the data points
     property int visualizerSmoothing: 2 // Number of points to average for smoothing
     property real radius
@@ -52,6 +52,7 @@ Item { // Player instance
 
     Timer { // Force update for revision
         running: root.player?.playbackState == MprisPlaybackState.Playing
+            && (MprisController.progressViews === 0 || root.player !== MprisController.activePlayer)
         interval: Config.options.resources.updateInterval
         repeat: true
         onTriggered: {
@@ -77,9 +78,9 @@ Item { // Player instance
         id: coverArtDownloader
         property string targetFile: root.artUrl
         property string artFilePath: root.artFilePath
-        command: [ "bash", "-c", `[ -f ${artFilePath} ] || curl -4 -sSL '${targetFile}' -o '${artFilePath}'` ]
+        command: ["sh", "-c", 'test -s "$1" || exec curl -4 -fsSL --max-time 20 --remove-on-error -o "$1" -- "$2"', "cover", artFilePath, targetFile]
         onExited: (exitCode, exitStatus) => {
-            root.downloaded = true
+            root.downloaded = exitCode === 0
         }
     }
 
@@ -243,10 +244,11 @@ Item { // Player instance
                                 active: root.player?.canSeek ?? false
                                 sourceComponent: StyledSlider { 
                                     configuration: StyledSlider.Configuration.Wavy
+                                    animateWave: root.player?.isPlaying ?? false
                                     highlightColor: blendedColors.colPrimary
                                     trackColor: blendedColors.colSecondaryContainer
                                     handleColor: blendedColors.colPrimary
-                                    value: root.player?.position / root.player?.length
+                                    value: root.player?.length > 0 ? root.player.position / root.player.length : 0
                                     onMoved: {
                                         root.player.position = value * root.player.length;
                                     }
@@ -265,7 +267,7 @@ Item { // Player instance
                                     wavy: root.player?.isPlaying
                                     highlightColor: blendedColors.colPrimary
                                     trackColor: blendedColors.colSecondaryContainer
-                                    value: root.player?.position / root.player?.length
+                                    value: root.player?.length > 0 ? root.player.position / root.player.length : 0
                                 }
                             }
 

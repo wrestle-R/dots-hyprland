@@ -1,6 +1,7 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
 
+import qs
 import qs.modules.common
 import QtQuick
 import Quickshell
@@ -27,9 +28,11 @@ Singleton {
     property string maxAvailableCpuString: "--"
 
     readonly property int historyLength: Config?.options.resources.historyLength ?? 60
-    property list<real> cpuUsageHistory: []
-    property list<real> memoryUsageHistory: []
-    property list<real> swapUsageHistory: []
+    // Each update replaces a bounded snapshot. Keep it as a JS array all
+    // the way to the graph to avoid converting every sample at each binding.
+    property var cpuUsageHistory: []
+    property var memoryUsageHistory: []
+    property var swapUsageHistory: []
 
     function kbToGbString(kb) {
         return (kb / (1024 * 1024)).toFixed(1) + " GB";
@@ -41,52 +44,59 @@ Singleton {
         next.push(sample);
         return next;
     }
-    function updateHistories() {
-        memoryUsageHistory = appendSample(memoryUsageHistory, memoryUsedPercentage);
-        swapUsageHistory = appendSample(swapUsageHistory, swapUsedPercentage);
-        cpuUsageHistory = appendSample(cpuUsageHistory, cpuUsage);
+    Timer {
+        interval: Math.max(100, Config.options?.resources?.updateInterval ?? 3000)
+        running: !GlobalStates.screenLocked
+        repeat: true
+        onTriggered: root.sample()
+    }
+    Connections {
+        target: GlobalStates
+        function onScreenLockedChanged() {
+            root.previousCpuStats = null
+            if (!GlobalStates.screenLocked) root.sample()
+        }
+    }
+    function sample() {
+        fileMeminfo.reload()
+        fileStat.reload()
     }
 
-	Timer {
-		interval: 1
-        running: true 
-        repeat: true
-		onTriggered: {
-            // Reload files
-            fileMeminfo.reload()
-            fileStat.reload()
-
-            // Parse memory and swap usage
-            const textMeminfo = fileMeminfo.text()
-            memoryTotal = Number(textMeminfo.match(/MemTotal: *(\d+)/)?.[1] ?? 1)
-            memoryFree = Number(textMeminfo.match(/MemAvailable: *(\d+)/)?.[1] ?? 0)
-            swapTotal = Number(textMeminfo.match(/SwapTotal: *(\d+)/)?.[1] ?? 1)
-            swapFree = Number(textMeminfo.match(/SwapFree: *(\d+)/)?.[1] ?? 0)
-
-            // Parse CPU usage
-            const textStat = fileStat.text()
-            const cpuLine = textStat.match(/^cpu\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/)
-            if (cpuLine) {
-                const stats = cpuLine.slice(1).map(Number)
-                const total = stats.reduce((a, b) => a + b, 0)
-                const idle = stats[3]
-
-                if (previousCpuStats) {
-                    const totalDiff = total - previousCpuStats.total
-                    const idleDiff = idle - previousCpuStats.idle
-                    cpuUsage = totalDiff > 0 ? (1 - idleDiff / totalDiff) : 0
-                }
-
-                previousCpuStats = { total, idle }
-            }
-
-            root.updateHistories()
-            interval = Config.options?.resources?.updateInterval ?? 3000
+    FileView {
+        id: fileMeminfo
+        path: "/proc/meminfo"
+        onLoaded: {
+            if (GlobalStates.screenLocked) return
+            const data = text()
+            const total = Number(data.match(/MemTotal:\s*(\d+)/)?.[1])
+            const available = Number(data.match(/MemAvailable:\s*(\d+)/)?.[1])
+            if (!(total > 0) || !Number.isFinite(available)) return
+            root.memoryTotal = total
+            root.memoryFree = available
+            root.swapTotal = Number(data.match(/SwapTotal:\s*(\d+)/)?.[1] ?? 0)
+            root.swapFree = Number(data.match(/SwapFree:\s*(\d+)/)?.[1] ?? 0)
+            root.memoryUsageHistory = root.appendSample(root.memoryUsageHistory, root.memoryUsedPercentage)
+            root.swapUsageHistory = root.appendSample(root.swapUsageHistory, root.swapUsedPercentage)
         }
-	}
+    }
 
-	FileView { id: fileMeminfo; path: "/proc/meminfo" }
-    FileView { id: fileStat; path: "/proc/stat" }
+    FileView {
+        id: fileStat
+        path: "/proc/stat"
+        onLoaded: {
+            if (GlobalStates.screenLocked) return
+            const line = text().match(/^cpu\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/)
+            if (!line) return
+            const stats = line.slice(1).map(Number)
+            const total = stats.reduce((a, b) => a + b, 0)
+            const idle = stats[3]
+            const previous = root.previousCpuStats
+            root.previousCpuStats = { total, idle }
+            if (!previous || total <= previous.total || idle < previous.idle) return
+            root.cpuUsage = Math.max(0, 1 - (idle - previous.idle) / (total - previous.total))
+            root.cpuUsageHistory = root.appendSample(root.cpuUsageHistory, root.cpuUsage)
+        }
+    }
 
     // The bar needs usage history, but only the overlay shows maximum GHz.
     property bool requestedCpuFrequency: false

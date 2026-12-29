@@ -159,12 +159,11 @@ Singleton {
         id: refreshStatus
         interval: 100
         onTriggered: {
-            if (updateConnectionType.running || wifiStatusProcess.running || updateNetworkName.running) {
+            if (updateConnectionType.running || updateNetworkName.running) {
                 restart();
                 return;
             }
             updateConnectionType.running = true;
-            wifiStatusProcess.running = true;
             updateNetworkName.running = true;
             root.requestNetworks();
         }
@@ -191,45 +190,37 @@ Singleton {
 
     Process {
         id: updateConnectionType
-        command: ["sh", "-c", "nmcli -t -f TYPE,STATE d status && nmcli -t -f CONNECTIVITY g"]
+        command: ["sh", "-c", "nmcli -t -f TYPE,STATE d status && exec nmcli -t -f CONNECTIVITY,WIFI g"]
         environment: ({LC_ALL:"C"})
         running: true
         stdout: StdioCollector {}
         onExited: (exitCode, exitStatus) => {
             if (exitCode !== 0) return;
             const lines = updateConnectionType.stdout.text.trim().split('\n');
-            const connectivity = lines.pop() // none, limited, full
-            let hasEthernet = false;
-            let hasWifi = false;
-            let wifiStatus = "disconnected";
-            lines.forEach(line => {
-                if (line.startsWith("ethernet:connected"))
-                    hasEthernet = true;
-                else if (line.includes("wifi:")) {
-                    if (line.includes("disconnected")) {
-                        wifiStatus = "disconnected"
-                    }
-                    else if (line.includes("connected")) {
-                        hasWifi = true;
-                        wifiStatus = "connected"
-
-                        if (connectivity === "limited") {
-                            hasWifi = false;
-                            wifiStatus = "limited"
-                        }
-                    }
-                    else if (line.includes("connecting")) {
-                        wifiStatus = "connecting"
-                    }
-                    else if (line.includes("unavailable")) {
-                        wifiStatus = "disabled"
-                    }
-                }
-            });
-            root.wifiStatus = wifiStatus;
-            root.ethernet = hasEthernet;
-            root.wifi = hasWifi;
+            const [connectivity, radio] = lines.pop().split(":")
+            if (radio === "enabled" || radio === "disabled") root.wifiEnabled = radio === "enabled"
+            root.applyDeviceStatus(lines, connectivity);
         }
+    }
+
+    function applyDeviceStatus(lines, connectivity) {
+        let ethernet = false;
+        let connected = false;
+        let connecting = false;
+        let disconnected = false;
+        let unavailable = false;
+        for (const line of lines) {
+            if (line.startsWith("ethernet:connected")) ethernet = true;
+            else if (line.startsWith("wifi:connected")) connected = true;
+            else if (line.startsWith("wifi:connecting")) connecting = true;
+            else if (line.startsWith("wifi:disconnected")) disconnected = true;
+            else if (line.startsWith("wifi:unavailable")) unavailable = true;
+        }
+        // A spare adapter must not hide a working connection.
+        root.ethernet = ethernet;
+        root.wifi = connected && connectivity !== "limited";
+        root.wifiStatus = connected ? (root.wifi ? "connected" : "limited")
+            : connecting ? "connecting" : unavailable && !disconnected ? "disabled" : "disconnected";
     }
 
     Process {
@@ -239,21 +230,6 @@ Singleton {
         stdout: StdioCollector {}
         onExited: code => {
             if (code === 0) root.networkName = updateNetworkName.stdout.text.split("\n")[0];
-        }
-    }
-
-    Process {
-        id: wifiStatusProcess
-        command: ["nmcli", "radio", "wifi"]
-        Component.onCompleted: running = true
-        environment: ({
-            LANG: "C",
-            LC_ALL: "C"
-        })
-        stdout: StdioCollector {
-            onStreamFinished: {
-                root.wifiEnabled = text.trim() === "enabled";
-            }
         }
     }
 
@@ -282,41 +258,35 @@ Singleton {
         stdout: StdioCollector {}
     }
 
+    property string lastScan: ""
     function applyNetworks(text) {
-        const PLACEHOLDER = "STRINGWHICHHOPEFULLYWONTBEUSED";
-        const rep = new RegExp("\\\\:", "g");
-        const rep2 = new RegExp(PLACEHOLDER, "g");
-
-        const allNetworks = text.trim().split("\n").map(n => {
-            const net = n.replace(rep, PLACEHOLDER).split(":");
-            return {
-                active: net[0] === "yes",
-                strength: parseInt(net[1]),
-                frequency: parseInt(net[2]),
-                ssid: net[3]?.replace(rep2, ":") ?? "",
-                bssid: net[4]?.replace(rep2, ":") ?? "",
-                security: net[5] || ""
-            };
-        }).filter(n => n.ssid && n.ssid.length > 0);
-
-        // Group networks by SSID and prioritize connected ones
+        if (text === lastScan) return;
         const networkMap = new Map();
-        for (const network of allNetworks) {
-            const existing = networkMap.get(network.ssid);
-            if (!existing) {
-                networkMap.set(network.ssid, network);
-            } else {
-                // Prioritize active/connected networks
-                if (network.active && !existing.active) {
-                    networkMap.set(network.ssid, network);
-                } else if (!network.active && !existing.active) {
-                    // If both are inactive, keep the one with better signal
-                    if (network.strength > existing.strength) {
-                        networkMap.set(network.ssid, network);
-                    }
-                }
-                // If existing is active and new is not, keep existing
-            }
+        let activeStrength;
+        // nmcli strings cannot contain a NUL. Protect escaped delimiters
+        // before splitting, including a literal backslash before a separator.
+        const colon = /\\:/g, restore = /\0/g, slash = /\\\\/g;
+        const rows = text.split("\n");
+        for (let i = 0; i < rows.length; ++i) {
+            const row = rows[i];
+            const escaped = row.includes("\\\\");
+            const fields = (escaped ? row.replace(slash, "\0b").replace(colon, "\0c")
+                                    : row.replace(colon, "\0")).split(":");
+            if (!fields[3] || fields.length !== 6) continue;
+            const ssid = escaped ? fields[3].replace(/\0b/g, "\\").replace(/\0c/g, ":")
+                                 : fields[3].replace(restore, ":");
+            const active = fields[0] === "yes";
+            const strength = parseInt(fields[1]);
+            const existing = networkMap.get(ssid);
+            if (active && activeStrength === undefined) activeStrength = strength;
+            if (existing && (existing.active || (!active && existing.strength >= strength))) continue;
+            networkMap.set(ssid, {
+                active, strength, ssid,
+                frequency: parseInt(fields[2]),
+                bssid: fields[4].replace(escaped ? /\0c/g : restore, ":"),
+                security: escaped ? fields[5].replace(/\0b/g, "\\").replace(/\0c/g, ":")
+                                  : fields[5].replace(restore, ":")
+            });
         }
 
         // SSIDs are unique after grouping. Keep the existing object for a
@@ -336,7 +306,8 @@ Singleton {
         }
         for (const network of networkMap.values())
             existingRows.push(apComp.createObject(root, {lastIpcObject:network}));
-        root.networkStrength = allNetworks.find(n => n.active)?.strength ?? 0;
+        root.networkStrength = activeStrength ?? 0;
+        root.lastScan = text;
     }
 
     Component {

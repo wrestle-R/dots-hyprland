@@ -151,7 +151,7 @@ Item {
                     anchors.centerIn: parent
                     Repeater {
                         model: ScriptModel {
-                            values: previewPopup.appTopLevel?.toplevels ?? []
+                            values: previewPopup.show || popupBackground.opacity > 0 ? (previewPopup.appTopLevel?.toplevels ?? []) : []
                         }
                         RippleButton {
                             id: windowButton

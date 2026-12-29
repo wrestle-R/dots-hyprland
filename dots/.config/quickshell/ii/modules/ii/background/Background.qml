@@ -22,6 +22,32 @@ Variants {
     id: root
     model: Quickshell.screens
 
+    // The source is shared. Each output calculates its own crop and zoom.
+    readonly property bool video: /\.(mp4|webm|mkv|avi|mov)$/i.test(Config.options.background.wallpaperPath)
+    readonly property string imagePath: video ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
+    property size dimensions: Qt.size(0, 0)
+    onImagePathChanged: Qt.callLater(root.readDimensions)
+    Component.onCompleted: Qt.callLater(root.readDimensions)
+    function readDimensions() {
+        if (sizeProbe.running || !imagePath) return
+        sizeProbe.requested = imagePath
+        sizeProbe.exec(["magick", "identify", "-ping", "-format", "%w %h", "--", imagePath + "[0]"])
+    }
+    property Process sizeProbe: Process {
+        property string requested
+        stdout: StdioCollector {}
+        onExited: code => {
+            if (requested !== root.imagePath) {
+                Qt.callLater(root.readDimensions)
+                return
+            }
+            if (code !== 0) return
+            const parts = stdout.text.trim().split(/\s+/).map(Number)
+            if (parts.length === 2 && parts.every(n => Number.isFinite(n) && n > 0))
+                root.dimensions = Qt.size(parts[0], parts[1])
+        }
+    }
+
     PanelWindow {
         id: bgRoot
 
@@ -39,8 +65,8 @@ Variants {
         property int workspaceChunkSize: Config?.options.bar.workspaces.shown ?? 10
         property int totalWorkspaces: Math.ceil(lastWorkspaceId / workspaceChunkSize) * workspaceChunkSize
         // Wallpaper
-        property bool wallpaperIsVideo: Config.options.background.wallpaperPath.endsWith(".mp4") || Config.options.background.wallpaperPath.endsWith(".webm") || Config.options.background.wallpaperPath.endsWith(".mkv") || Config.options.background.wallpaperPath.endsWith(".avi") || Config.options.background.wallpaperPath.endsWith(".mov")
-        property string wallpaperPath: wallpaperIsVideo ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
+        readonly property bool wallpaperIsVideo: root.video
+        readonly property string wallpaperPath: root.imagePath
         property bool wallpaperSafetyTriggered: {
             const enabled = Config.options.workSafety.enable.wallpaper;
             const sensitiveWallpaper = (CF.StringUtils.stringListContainsSubstring(wallpaperPath.toLowerCase(), Config.options.workSafety.triggerCondition.fileKeywords));
@@ -48,10 +74,10 @@ Variants {
             return enabled && sensitiveWallpaper && sensitiveNetwork;
         }
         readonly property real parallaxRation: Config.options.background.parallax.workspaceZoom
-        property real minSuitableScale: 1 // Some reasonable init, to be updated
-        property real effectiveWallpaperScale: minSuitableScale * parallaxRation
-        property int wallpaperWidth: modelData.width // Some reasonable init value, to be updated
-        property int wallpaperHeight: modelData.height // Some reasonable init value, to be updated
+        readonly property real minSuitableScale: Math.max(modelData.width / wallpaperWidth, modelData.height / wallpaperHeight)
+        readonly property real effectiveWallpaperScale: minSuitableScale * parallaxRation
+        readonly property int wallpaperWidth: root.dimensions.width || Math.max(1, modelData.width)
+        readonly property int wallpaperHeight: root.dimensions.height || Math.max(1, modelData.height)
         property real scaledWallpaperWidth: wallpaperWidth * effectiveWallpaperScale
         property real scaledWallpaperHeight: wallpaperHeight * effectiveWallpaperScale
         property real parallaxTotalPixelsX: Math.max(0, scaledWallpaperWidth - screen.width)
@@ -89,38 +115,6 @@ Variants {
         }
         Behavior on color {
             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-        }
-
-        onWallpaperPathChanged: {
-            bgRoot.updateZoomScale();
-            // Clock position gets updated after zoom scale is updated
-        }
-
-        // Wallpaper zoom scale
-        function updateZoomScale() {
-            getWallpaperSizeProc.path = bgRoot.wallpaperPath;
-            getWallpaperSizeProc.running = true;
-        }
-        Process {
-            id: getWallpaperSizeProc
-            property string path: bgRoot.wallpaperPath
-            command: ["magick", "identify", "-format", "%w %h", path]
-            stdout: StdioCollector {
-                id: wallpaperSizeOutputCollector
-                onStreamFinished: {
-                    const output = wallpaperSizeOutputCollector.text;
-                    const [width, height] = output.split(" ").map(Number);
-                    const [screenWidth, screenHeight] = [bgRoot.screen.width, bgRoot.screen.height];
-                    bgRoot.wallpaperWidth = width;
-                    bgRoot.wallpaperHeight = height;
-
-                    // Perfect image; scale = 1
-                    // Small picture; scale > 1; will zoom in the picture
-                    // Big picture; scale < 1; will zoom out the picture
-                    // Choose max number so every side will fit
-                    bgRoot.minSuitableScale = Math.max(screenWidth / width, screenHeight / height);
-                }
-            }
         }
 
         Item {

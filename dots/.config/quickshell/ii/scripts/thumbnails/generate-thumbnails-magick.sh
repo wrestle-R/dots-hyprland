@@ -1,128 +1,83 @@
-#!/usr/bin/env bash
+#!/bin/bash
+# Keep the shell entry point. Use Perl's core modules to scan and hash in one pass.
+exec perl - "$@" <<'PERL'
+use strict;
+use warnings;
+use Digest::MD5 qw(md5_hex);
+use Time::HiRes qw(stat);
+$| = 1;
 
-# Generate thumbnails for files using ImageMagick, following Freedesktop spec
-# Usage:
-#   ./generate-thumbnails-magick.sh --file <path>
-#   ./generate-thumbnails-magick.sh --directory <path>
+my %sizes = (normal => 128, large => 256, 'x-large' => 512, 'xx-large' => 1024);
+my ($mode, $target, $size) = ('', '', 'normal');
+sub usage {
+    die "Usage: generate-thumbnails-magick.sh [--size SIZE] (--file FILE | --directory DIR)\n";
+}
+while (@ARGV) {
+    my ($flag, $value) = splice @ARGV, 0, 2;
+    usage() unless defined $value && length $value;
+    if ($flag eq '-s' || $flag eq '--size') {
+        $size = $value;
+    } elsif (!$mode && ($flag eq '-f' || $flag eq '--file')) {
+        ($mode, $target) = ('file', $value);
+    } elsif (!$mode && ($flag eq '-d' || $flag eq '--directory')) {
+        ($mode, $target) = ('dir', $value);
+    } else {
+        usage();
+    }
+}
+usage() unless $mode && exists $sizes{$size};
+if ($target !~ m{^/} || $target =~ m{//|/\.\.?(?:/|$)}) {
+    require File::Spec;
+    $target = File::Spec->rel2abs($target);
+}
+exit 2 unless ($mode eq 'dir' ? -d $target : -f $target);
 
-set -e
+my $root = $ENV{XDG_CACHE_HOME} || "$ENV{HOME}/.cache";
+my $cache = "$root/thumbnails/$size";
+unless (-d $cache) {
+    require File::Path;
+    File::Path::make_path($cache, {mode => 0700});
+}
+my $geometry = "$sizes{$size}x$sizes{$size}";
 
-# Thumbnail sizes mapping
-get_thumbnail_size() {
-    case "$1" in
-        normal) echo 128 ;;
-        large) echo 256 ;;
-        x-large) echo 512 ;;
-        xx-large) echo 1024 ;;
-        *) echo 128 ;;
-    esac
+sub generate {
+    my ($source) = @_;
+    return 1 if $source =~ /\.(?:gif|mp4|webm|mkv|avi|mov)\z/i;
+    # Match ThumbnailImage.qml's encodeURIComponent on each UTF-8 path component.
+    my $encoded = $source;
+    $encoded =~ s{([^a-zA-Z0-9.~_!()*'/-])}{sprintf '%%%02X', ord $1}ge;
+    my $output = "$cache/" . md5_hex("file://$encoded") . '.png';
+    if (-s $output && (stat($output))[9] >= (stat($source))[9]) {
+        # Check both ends so an interrupted write does not poison the cache.
+        if (open my $image, '<:raw', $output) {
+            my ($header, $end);
+            return 1 if read($image, $header, 8) == 8 && $header eq "\x89PNG\r\n\x1a\n"
+                && seek($image, -12, 2) && read($image, $end, 12) == 12
+                && $end eq "\0\0\0\0IEND\xaeB\x60\x82";
+        }
+    }
+
+    require File::Temp;
+    my $temp = File::Temp->new(DIR => $cache, SUFFIX => '.png');
+    close $temp or die "Cannot close temporary thumbnail: $!\n";
+    my $path = $temp->filename;
+    return 0 if system('nice', '-n', '10', 'magick', '-limit', 'thread', '1',
+        '-limit', 'memory', '96MiB', '-limit', 'map', '192MiB',
+        $source . '[0]', '-resize', $geometry, $path);
+    return 0 unless -s $path && rename($path, $output);
+    print "FILE $source\n" if $source !~ /[\r\n]/;
+    return 1;
 }
 
-usage() {
-    echo "Usage: $0 --file <path> | --directory <path>"
-    exit 1
+exit(generate($target) ? 0 : 1) if $mode eq 'file';
+opendir(my $folder, $target) or die "Cannot read directory: $!\n";
+my $failed = 0;
+$target =~ s{/+\z}{};
+while (defined(my $name = readdir $folder)) {
+    next if $name =~ /^\./;
+    my $source = "$target/$name";
+    next unless $name =~ /\.(?:jpe?g|png|webp|avif|bmp|svg|tiff?|heic|jxl)\z/i && -f $source;
+    $failed = 1 unless generate($source);
 }
-
-md5() {
-    # Calculate md5 hash of the file's absolute path
-    echo -n "$1" | md5sum | awk '{print $1}'
-}
-
-urlencode() {
-    # Percent-encode a string for use in a URI, but do not encode slashes
-    local str="$1"
-    local encoded=""
-    local c
-    for ((i=0; i<${#str}; i++)); do
-        c="${str:$i:1}"
-        case "$c" in
-            [a-zA-Z0-9.~_-]|/|'('|')'|'*') encoded+="$c" ;;
-            *) printf -v hex '%%%02X' "'${c}'"; encoded+="$hex" ;;
-        esac
-    done
-    echo "$encoded"
-}
-
-generate_thumbnail() {
-    local src="$1"
-    local abs_path
-    abs_path="$(realpath "$src")"
-    # Skip files with multiple frames (GIFs, videos, etc.)
-    case "${abs_path,,}" in
-        *.gif|*.mp4|*.webm|*.mkv|*.avi|*.mov)
-            return
-            ;;
-    esac
-    local encoded_path
-    encoded_path="$(urlencode "$abs_path")"
-    local uri
-    uri="file://$encoded_path"
-    local hash
-    hash="$(md5 "$uri")"
-    local out="$CACHE_DIR/$hash.png"
-    mkdir -p "$CACHE_DIR"
-    if [ -f "$out" ]; then
-        return
-    fi
-    magick "$abs_path" -resize "${THUMBNAIL_SIZE}x${THUMBNAIL_SIZE}" "$out"
-}
-
-# Parse arguments
-SIZE_NAME="normal"
-MODE=""
-TARGET=""
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --file|-f)
-            MODE="file"
-            TARGET="$2"
-            shift 2
-            ;;
-        --directory|-d)
-            MODE="dir"
-            TARGET="$2"
-            shift 2
-            ;;
-        --size|-s)
-            SIZE_NAME="$2"
-            shift 2
-            ;;
-        *)
-            usage
-            ;;
-    esac
-    # Only one mode allowed
-    [[ -n "$MODE" ]] && break
-done
-
-THUMBNAIL_SIZE="$(get_thumbnail_size "$SIZE_NAME")"
-CACHE_DIR="$HOME/.cache/thumbnails/$SIZE_NAME"
-
-if [ -z "$MODE" ] || [ -z "$TARGET" ]; then
-    usage
-fi
-
-case "$MODE" in
-    file)
-        if [ ! -f "$TARGET" ]; then
-            echo "File not found: $TARGET"
-            exit 2
-        fi
-        generate_thumbnail "$TARGET"
-        ;;
-    dir)
-        if [ ! -d "$TARGET" ]; then
-            echo "Directory not found: $TARGET"
-            exit 2
-        fi
-        for f in "$TARGET"/*; do
-            [ -f "$f" ] || continue
-            generate_thumbnail "$f" &
-        done
-        wait
-        ;;
-    *)
-        usage
-        ;;
-esac
-
+exit $failed;
+PERL

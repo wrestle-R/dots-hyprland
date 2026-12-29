@@ -17,15 +17,12 @@ Singleton {
 
     property string thumbgenScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/thumbnails/thumbgen-venv.sh`
     property string generateThumbnailsMagickScriptPath: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/thumbnails/generate-thumbnails-magick.sh`
-    property alias directory: folderModel.folder
-    readonly property string effectiveDirectory: FileUtils.trimFileProtocol(folderModel.folder.toString())
+    readonly property url directory: folderModel?.currentFolder ?? defaultFolder
+    readonly property string effectiveDirectory: FileUtils.trimFileProtocol(directory)
     property url defaultFolder: Qt.resolvedUrl(`${Directories.pictures}/Wallpapers`)
-    property alias folderModel: folderModel // Expose for direct binding when needed
+    property var folderModel: null
     property string searchQuery: ""
-    readonly property list<string> extensions: [ // TODO: add videos
-        "jpg", "jpeg", "png", "webp", "avif", "bmp", "svg"
-    ]
-    property list<string> wallpapers: [] // List of absolute file paths (without file://)
+    readonly property list<string> extensions: Images.validImageExtensions
     readonly property bool thumbnailGenerationRunning: thumbgenProc.running
     property real thumbnailGenerationProgress: 0
 
@@ -45,58 +42,71 @@ Singleton {
         root.changed()
     }
 
-    Process {
-        id: selectProc
-        property string filePath: ""
-        property bool darkMode: Appearance.m3colors.darkmode
-        function select(filePath, darkMode = Appearance.m3colors.darkmode) {
-            selectProc.filePath = filePath
-            selectProc.darkMode = darkMode
-            selectProc.exec(["test", "-d", FileUtils.trimFileProtocol(filePath)])
-        }
-        onExited: (exitCode, exitStatus) => {
-            if (exitCode === 0) {
-                setDirectory(selectProc.filePath);
-                return;
-            }
-            root.apply(selectProc.filePath, selectProc.darkMode);
-        }
+    // The IPC handler is available at startup. Defer the directory scan and
+    // watcher until the picker or the random shortcut actually needs files.
+    function browse() {
+        if (!folderModel) folderModel = browser.createObject(root);
+        return folderModel;
     }
 
-    function select(filePath, darkMode = Appearance.m3colors.darkmode) {
-        selectProc.select(filePath, darkMode);
+    function selectIndex(index, darkMode = Appearance.m3colors.darkmode) {
+        const model = folderModel;
+        if (!model || index < 0 || index >= model.count) return false;
+        const path = model.get(index, "filePath");
+        // During a folder change Qt can briefly expose rows from the old
+        // directory. Never apply one under the new breadcrumb.
+        if (!path || (FileUtils.parentDirectory(path) || "/") !== effectiveDirectory) return false;
+        if (model.isFolder(index)) setDirectory(path);
+        else apply(path, darkMode);
+        return true;
     }
 
+    property var pendingRandom: null
     function randomFromCurrentFolder(darkMode = Appearance.m3colors.darkmode) {
-        if (folderModel.count === 0) return;
-        const randomIndex = Math.floor(Math.random() * folderModel.count);
-        const filePath = folderModel.get(randomIndex, "filePath");
-        print("Randomly selected wallpaper:", filePath);
-        root.select(filePath, darkMode);
+        pendingRandom = darkMode;
+        browse();
+        pickWhenReady();
+    }
+
+    function pickWhenReady() {
+        const model = folderModel;
+        if (pendingRandom === null || model?.status !== FolderListModel.Ready) return;
+        const dark = pendingRandom;
+        pendingRandom = null;
+        if (!model.count) return;
+        let index = Math.floor(Math.random() * model.count);
+        // A random wallpaper should never navigate into a subdirectory.
+        if (model.isFolder(index)) {
+            const files = [];
+            for (let i = 0; i < model.count; ++i)
+                if (!model.isFolder(i)) files.push(i);
+            if (!files.length) return;
+            index = files[Math.floor(Math.random() * files.length)];
+        }
+        selectIndex(index, dark);
     }
 
     Process {
         id: validateDirProc
-        property string nicePath: ""
+        property string requested: ""
+        property string checking: ""
         function setDirectoryIfValid(path) {
-            validateDirProc.nicePath = FileUtils.trimFileProtocol(path).replace(/\/+$/, "")
-            if (/^\/*$/.test(validateDirProc.nicePath)) validateDirProc.nicePath = "/";
-            validateDirProc.exec([
-                "bash", "-c",
-                `if [ -d "${validateDirProc.nicePath}" ]; then echo dir; elif [ -f "${validateDirProc.nicePath}" ]; then echo file; else echo invalid; fi`
-            ])
+            if (!path) return
+            requested = FileUtils.trimFileProtocol(path).replace(/\/+$/, "") || "/"
+            if (!running) startCheck()
         }
-        stdout: StdioCollector {
-            onStreamFinished: {
-                    root.directory = Qt.resolvedUrl(validateDirProc.nicePath)
-                const result = text.trim()
-                if (result === "dir") {
-                } else if (result === "file") {
-                    root.directory = Qt.resolvedUrl(FileUtils.parentDirectory(validateDirProc.nicePath))
-                } else {
-                    // Ignore
-                }
+        function startCheck() {
+            if (running) return
+            checking = requested
+            exec(["sh", "-c", 'if [ -d "$1" ]; then exit 0; elif [ -f "$1" ]; then exit 1; else exit 2; fi', "validate", checking])
+        }
+        onExited: (code, status) => {
+            if (checking !== requested) {
+                Qt.callLater(startCheck)
+                return
             }
+            if (code === 0) root.browse().openFolder(Qt.resolvedUrl(checking))
+            else if (code === 1) root.browse().openFolder(Qt.resolvedUrl(FileUtils.parentDirectory(checking) || "/"))
         }
     }
     function setDirectory(path) {
@@ -112,35 +122,36 @@ Singleton {
         folderModel.navigateForward()
     }
 
-    // Folder model
-    FolderListModelWithHistory {
-        id: folderModel
-        folder: Qt.resolvedUrl(root.defaultFolder)
-        caseSensitive: false
-        nameFilters: root.extensions.map(ext => `*${searchQuery.split(" ").filter(s => s.length > 0).map(s => `*${s}*`)}*.${ext}`)
-        showDirs: true
-        showDotAndDotDot: false
-        showOnlyReadable: true
-        sortField: FolderListModel.Time
-        sortReversed: false
-        onCountChanged: {
-            root.wallpapers = []
-            for (let i = 0; i < folderModel.count; i++) {
-                const path = folderModel.get(i, "filePath") || FileUtils.trimFileProtocol(folderModel.get(i, "fileURL"))
-                if (path && path.length) root.wallpapers.push(path)
+    Component {
+        id: browser
+        FolderListModelWithHistory {
+            initialFolder: root.defaultFolder
+            caseSensitive: false
+            nameFilters: {
+                const pattern = root.searchQuery.split(" ").filter(Boolean).join("*");
+                return root.extensions.map(ext => `*${pattern}*.${ext}`);
             }
+            showDirs: true
+            showDotAndDotDot: false
+            showOnlyReadable: true
+            sortField: FolderListModel.Time
+            sortReversed: false
+            onStatusChanged: if (root.pendingRandom !== null) Qt.callLater(root.pickWhenReady)
         }
     }
 
     // Thumbnail generation
+    // Use the single-pass helper even on systems without GNOME Desktop.
+    property bool useFallback: true
     function generateThumbnail(size: string) {
         if (!["normal", "large", "x-large", "xx-large"].includes(size)) throw new Error("Invalid thumbnail size");
         thumbgenProc.directory = root.directory
         thumbgenProc.running = false
-        thumbgenProc.command = [
-            "bash", "-c",
-            `${thumbgenScriptPath} --size ${size} --machine_progress -d ${FileUtils.trimFileProtocol(root.directory)} || ${generateThumbnailsMagickScriptPath} --size ${size} -d ${FileUtils.trimFileProtocol(root.directory)}`,
-        ]
+        const path = FileUtils.trimFileProtocol(root.directory);
+        thumbgenProc.command = useFallback
+            ? [generateThumbnailsMagickScriptPath, "--size", size, "-d", path]
+            : ["bash", "-c", '"$1" --size "$3" --machine_progress -d "$4" || { echo USING_FALLBACK; exec "$2" --size "$3" -d "$4"; }',
+               "thumbnail", thumbgenScriptPath, generateThumbnailsMagickScriptPath, size, path]
         // console.log("[Wallpapers] Updating thumbnails with command ", thumbgenProc.command.join(" "))
         root.thumbnailGenerationProgress = 0
         thumbgenProc.running = true
@@ -150,14 +161,14 @@ Singleton {
         property string directory
         stdout: SplitParser {
             onRead: data => {
-                // print("thumb gen proc:", data)
+                if (data === "USING_FALLBACK") root.useFallback = true;
                 let match = data.match(/PROGRESS (\d+)\/(\d+)/)
-                if (match) {
+                if (match && Number(match[2]) > 0) {
                     const completed = parseInt(match[1])
                     const total = parseInt(match[2])
                     root.thumbnailGenerationProgress = completed / total
                 }
-                match = data.match(/FILE (.+)/)
+                match = data.match(/^(?:PROGRESS \d+\/\d+ )?FILE (.+)/)
                 if (match) {
                     const filePath = match[1]
                     root.thumbnailGeneratedFile(filePath)
