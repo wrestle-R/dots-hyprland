@@ -39,6 +39,23 @@ ShellRoot {
         }
         return null;
     }
+    function checkAppIndex() {
+        const ids = ["10", "2", "__proto__", "constructor", "Code", "code", "code.desktop"];
+        // Exercise both sides of the size cutoff, including a duplicate ID.
+        for (const size of [256, 257]) {
+            const entries = Array.from({ length: size - 1 }, (_, i) => ({ id: ids[i] ?? "app-" + i }));
+            const index = AppSearch.indexApplications([...entries, { id: "Code" }]);
+            const ordered = Array.from(index.values());
+            check(index.size === entries.length && ordered.length === entries.length, "Duplicate desktop ID");
+            check(entries.every((app, i) => ordered[i] === app && index.get(app.id) === app), "ID order or first match");
+            for (const missing of ["toString", "CODE", "code-url-handler", 2, null, undefined])
+                check(!index.has(missing) && index.get(missing) === undefined, "Unexpected app for " + missing);
+            const replacement = { id: "Code" };
+            entries[4] = replacement;
+            const updated = AppSearch.indexApplications(entries);
+            check(updated.get("Code") === replacement, "Stale desktop ID");
+        }
+    }
     function checkBackspace() {
         const prefix = "Fixture";
         const query = prefix + " 02 application";
@@ -90,6 +107,7 @@ ShellRoot {
                 search.testDrawer.expanded = true;
                 root.check(search.testDrawer.catalog === ordered, "Catalog rebuilt");
                 search.testDrawer.expanded = false;
+                root.checkAppIndex();
                 root.checkBackspace();
                 search.setSearchingText("Fixture"); restart();
                 break;
@@ -151,6 +169,7 @@ ShellRoot {
             case 5:
                 root.check(view.currentItem?.entry?.id === "new" &&
                            search.testDrawer.catalog.some(app => app.id === "new"), "Added application missing");
+                root.check(AppSearch.byId.get("new") === view.currentItem.entry.desktop, "Added ID missing");
                 const kept = AppSearch.preppedNames.find(row => row.entry.id === "fixture-2");
                 if (kept.entry === root.preparedFixture.entry)
                     root.check(kept.name === root.preparedFixture.name, "Unchanged name prepared again");
@@ -159,12 +178,14 @@ ShellRoot {
                 break;
             case 6:
                 root.check(!LauncherSearch.results.some(app => app.id === "new"), "Old app name still matches");
+                root.check(AppSearch.byId.get("new")?.name === "Éditeur-İstanbul", "Stale ID after rename");
                 root.check(AppSearch.fuzzyQuery("Éditeur").some(app => app.id === "new"), "Renamed app missing");
                 search.setSearchingText("Éditeur");
                 changeCatalog.source = "new.desktop";
                 changeCatalog.running = true;
                 break;
             case 7:
+                root.check(!AppSearch.byId.has("new"), "Removed ID retained");
                 root.check(!LauncherSearch.results.some(app => app.id === "new") &&
                            !search.testDrawer.catalog.some(app => app.id === "new"), "Removed application retained");
                 const hits = [];
