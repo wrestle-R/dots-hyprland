@@ -80,23 +80,34 @@ class LaunchTests(unittest.TestCase):
 
 
 class ShellCompatibility(unittest.TestCase):
-    def test_compatible_skips_build(self):
-        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
-            install.ensure_quickshell()
-            run.assert_called_once_with(["/usr/bin/qs", "--private-check-compat"])
+    def test_compatible_patched_or_newer_skips_build(self):
+        for version in ("0.3.2-1.2", "0.4.0-1"):
+            with (self.subTest(version=version),
+                  patch.object(subprocess, "check_output", return_value=f"quickshell {version}\n"),
+                  patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run):
+                install.ensure_quickshell()
+                run.assert_called_once_with(["/usr/bin/qs", "--private-check-compat"])
 
-    def test_mismatch_builds_in_clean_directory_then_checks_again(self):
-        commands = []
-        def record(command, **kwargs):
-            commands.append(command)
-            if command[0] == "makepkg":
-                self.assertTrue((Path(kwargs["cwd"]) / "PKGBUILD").is_file())
-                self.assertNotEqual(Path(kwargs["cwd"]), install.ROOT / "personal/quickshell")
-        with (patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),
-              patch.object(subprocess, "check_output", return_value="quickshell 0.3.2-1\n"),
-              patch.object(install, "run", side_effect=record)):
-            install.ensure_quickshell()
-        self.assertEqual(commands, [["makepkg", "-si"], ["/usr/bin/qs", "--private-check-compat"]])
+    def test_known_unpatched_or_incompatible_rebuilds_in_clean_directory(self):
+        for version, status in (("0.3.2-1", 0), ("0.3.2-1.1", 0), ("0.3.2-1.2", 1)):
+            commands = []
+
+            def record(command, **kwargs):
+                commands.append(command)
+                if command[0] == "makepkg":
+                    directory = Path(kwargs["cwd"])
+                    self.assertNotEqual(directory, install.ROOT / "personal/quickshell")
+                    recipe = (directory / "PKGBUILD").read_text()
+                    source = directory / "desktop-entry-writes.patch"
+                    self.assertIn(source.name, recipe)
+                    self.assertIn(hashlib.sha256(source.read_bytes()).hexdigest(), recipe)
+
+            with (self.subTest(version=version, status=status),
+                  patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], status)),
+                  patch.object(subprocess, "check_output", return_value=f"quickshell {version}\n"),
+                  patch.object(install, "run", side_effect=record)):
+                install.ensure_quickshell()
+                self.assertEqual(commands, [["makepkg", "-si"], ["/usr/bin/qs", "--private-check-compat"]])
 
     def test_other_package_cannot_be_downgraded(self):
         with (patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),

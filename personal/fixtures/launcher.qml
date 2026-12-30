@@ -32,11 +32,16 @@ ShellRoot {
         id: changeCatalog
         property string apps: Quickshell.env("XDG_DATA_HOME") + "/applications/"
         property string source: "new.pending"
-        // Keep the inode and emit a metadata event. The directory watch can
-        // miss a content-only overwrite on filesystems such as ext4.
-        command: source === "new.icon" || source === "new.renamed"
-            ? ["cp", "--preserve=mode", apps + source, apps + "new.desktop"]
-            : ["mv", apps + source, apps + (source === "new.desktop" ? "new.pending" : "new.desktop")]
+        // A same-inode write must refresh even without a metadata notification.
+        command: {
+            const target = apps + "new.desktop";
+            if (source === "new.desktop") return ["mv", target, apps + "new.pending"];
+            if (source === "new.pending") return ["mv", apps + source, target];
+            if (Quickshell.env("TEST_WRITE") === "metadata")
+                return ["cp", "--preserve=mode", apps + source, target];
+            return ["dd", "if=" + apps + source, "of=" + target, "conv=notrunc", "status=none"];
+        }
+        onExited: (code, status) => root.check(code === 0 && status === 0, "Failed to apply " + source)
     }
     function find(item, name) {
         if (item.objectName === name) return item;

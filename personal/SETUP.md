@@ -138,13 +138,19 @@ The original upstream setup does not know the personal file manifest. After an
 intentional upstream reinstall, reapply the personal config phase. It accepts
 pristine tracked fork files, but refuses unrecognized intervening edits.
 
-### Quickshell after a Qt update
+### Quickshell desktop entries and Qt updates
 
-The package phase runs `qs --private-check-compat` after the Arch upgrade.
-A compatible installation skips compilation. If the check fails for
-0.3.2-1 or 0.3.2-1.1, setup builds 0.3.2-1.1 against the installed Qt in a
-temporary directory, asks for package installation through makepkg and
-checks the result again. Other mismatched versions stop for review.
+The package phase checks the installed Arch version and Qt compatibility.
+Versions 0.3.2-1 and 0.3.2-1.1 can miss icon and name changes when an
+application writes to an existing desktop file. Setup offers to install
+0.3.2-1.2 for those versions even if Qt matches. The [monitor patch](quickshell/desktop-entry-writes.patch)
+watches desktop files directly and updates its watches when directories
+change. It uses Quickshell’s existing 100 ms debounce timer.
+
+Setup also rebuilds 0.3.2-1.2 when its Qt check fails. It leaves other
+compatible versions alone and stops on an unknown Qt mismatch. The build
+runs in a temporary directory and makepkg asks before installing. Setup runs
+`qs --private-check-compat` again after installation.
 
 The [recipe](quickshell/PKGBUILD) adapts Arch packaging commit
 `341378af3c7a59abd642842b61a2831f89220ae9`. It uses a checksum-pinned
@@ -153,8 +159,9 @@ optimization. The build defaults to three parallel jobs. Set
 `CMAKE_BUILD_PARALLEL_LEVEL=1` on a low-memory machine.
 
 The local package revision keeps 0.3.2-1 from replacing it while letting
-the next official revision upgrade it normally. Log in again to use the
-rebuilt binary in the desktop shell.
+the next official revision upgrade it normally. Restart Quickshell while
+unlocked or log in again to use the new binary. A QML reload alone leaves
+the existing process running.
 
 ## Verification
 
@@ -164,6 +171,9 @@ python3 personal/verify-releases.py
 # In a graphical session with QuickShell and simulated devices and events
 python3 personal/check-network.py
 python3 personal/check-workspaces.py
+# Test same-inode edits on disk and in memory with fresh application data
+TMPDIR=/var/tmp python3 -B personal/check-launcher.py
+TMPDIR=/tmp python3 -B personal/check-launcher.py
 python3 personal/check-brightness.py
 python3 personal/check-bar.py
 # With dbus-run-session, gdbus and notify-send, using a private bus

@@ -8,7 +8,7 @@ import tempfile
 import config
 
 
-def check(home, family, shell):
+def check(home, family, shell, write_mode):
     for name in ("config", "state", "cache", "data"):
         (home / name).mkdir(parents=True)
     settings = home / "config/illogical-impulse"
@@ -25,7 +25,8 @@ def check(home, family, shell):
                                ("new.renamed", "Éditeur-İstanbul", "fixture-sky")):
         (apps / source).write_text(
             f"[Desktop Entry]\nType=Application\nName={name}\nExec=/usr/bin/true\nIcon={icon}\n")
-    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
+    original = (apps / "new.pending").stat()
+    env = {**os.environ, "TEST_WRITE": write_mode, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
            "XDG_STATE_HOME": str(home / "state"), "XDG_CACHE_HOME": str(home / "cache"),
            "XDG_DATA_HOME": str(home / "data"), "TEST_PANEL": family}
     if env.get("WAYLAND_DISPLAY") and not os.path.isabs(env["WAYLAND_DISPLAY"]):
@@ -46,7 +47,10 @@ def check(home, family, shell):
     errors = [line for line in logs.splitlines() if "Error:" in line or "ERROR" in line or "Binding loop" in line]
     if result.returncode or errors or "LAUNCHER_OK" not in logs:
         raise RuntimeError(errors[-8:] or logs[-1200:])
-    print(f"PASS {family} launcher, app actions, drawer order and usage labels")
+    final = apps / "new.pending"
+    if not os.path.samestat(original, final.stat()) or final.read_bytes() != (apps / "new.renamed").read_bytes():
+        raise RuntimeError(f"{family} {write_mode} did not update the original desktop file in place")
+    print(f"PASS {family} launcher, {write_mode} writes, app actions, drawer order and usage labels", flush=True)
 
 
 if __name__ == "__main__":
@@ -70,5 +74,6 @@ if __name__ == "__main__":
         results = shell / "modules/waffle/startMenu/searchPage/SearchResults.qml"
         results.write_text(results.read_text().replace("    id: root", """    id: root
     readonly property alias testList: resultList""", 1))
-        for family in ("ii", "waffle"):
-            check(root / family, family, shell)
+        for write_mode in ("content", "metadata"):
+            for family in ("ii", "waffle"):
+                check(root / write_mode / family, family, shell, write_mode)

@@ -2,7 +2,7 @@
 
 pkgname=quickshell
 pkgver=0.3.2
-pkgrel=1.1
+pkgrel=1.2
 options=(!debug !lto)
 pkgdesc='Flexible toolkit for making desktop shells with QtQuick'
 arch=(x86_64 aarch64)
@@ -29,13 +29,21 @@ depends=(cpptrace libcpptrace.so
 makedepends=(cli11
              cmake
              ninja
+             patch
              qt6-shadertools
              spirv-tools
              vulkan-headers
              wayland-protocols)
 _commit=4f508be500dea6e5732cc3d50382a0048b17e7b1
-source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/quickshell-mirror/quickshell/tar.gz/$_commit")
-sha256sums=('6806c64680b8058918f3c79d9af0603e99004601bc49bd1828029335673774c6')
+source=("$pkgname-$_commit.tar.gz::https://codeload.github.com/quickshell-mirror/quickshell/tar.gz/$_commit"
+        desktop-entry-writes.patch)
+sha256sums=('6806c64680b8058918f3c79d9af0603e99004601bc49bd1828029335673774c6'
+            'bf2eaf918e36c332adfdd5efe48fd145667bc7b16c04d8e13ba4dc6ccfcec428')
+
+prepare() {
+	cd "$pkgname-$_commit"
+	patch -Np1 --fuzz=0 < "$srcdir/desktop-entry-writes.patch"
+}
 
 build() {
 	cd "$pkgname-$_commit"

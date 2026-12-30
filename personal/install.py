@@ -33,16 +33,19 @@ def watchdog_required():
 
 
 def ensure_quickshell():
-    # A Qt patch upgrade can leave the stock shell using a different private ABI.
     check = ["/usr/bin/qs", "--private-check-compat"]
-    if subprocess.run(check).returncode == 0:
-        return
+    compatible = subprocess.run(check).returncode == 0
     package = subprocess.check_output(["pacman", "-Q", "quickshell"], text=True).strip()
+    # These builds miss content-only .desktop writes even with a matching Qt.
     if package not in ("quickshell 0.3.2-1", "quickshell 0.3.2-1.1"):
-        raise RuntimeError(f"{package} did not pass the Qt check. A matching Arch rebuild is required.")
-    print("Rebuilding Quickshell 0.3.2 for the installed Qt. This can take several minutes.")
+        if compatible:
+            return
+        if package != "quickshell 0.3.2-1.2":
+            raise RuntimeError(f"{package} did not pass the Qt check. A matching Arch rebuild is required.")
+    print("Building Quickshell 0.3.2-1.2 with desktop entry watches for the installed Qt.")
     with tempfile.TemporaryDirectory(prefix="desktop-quickshell-") as directory:
-        shutil.copy2(ROOT / "personal/quickshell/PKGBUILD", directory)
+        for name in ("PKGBUILD", "desktop-entry-writes.patch"):
+            shutil.copy2(ROOT / "personal/quickshell" / name, directory)
         env = {**os.environ, "CMAKE_BUILD_PARALLEL_LEVEL": os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "3")}
         run(["makepkg", "-si"], cwd=directory, env=env)
     run(check)
