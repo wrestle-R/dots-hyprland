@@ -1992,6 +1992,60 @@ ShellRoot {
             self.assertIn("__WIPE__", events[4:])
             self.assertNotIn("5\tsecond", events[4:])
 
+    def test_calculator_only_skips_functions_for_integer_arithmetic(self):
+        fast = ["2+3", "12 - 3 * 4 / 2", "0/0", "09+007"]
+        full = ["sin(30)", "2 cm to inch", "pi", "1+", "2+3*", "1password", "firefox",
+                "mpv2", "42", "ans+1", "2^3", "-1+2", "2+(-1)", "2.5*3", "1e3+2",
+                "7%2", "2+3!", "2+3 cm", "2+3 to hex", "2+3\n4", "1+2//3"]
+        scenario = """import QtQuick
+import Quickshell
+import qs
+import qs.services
+ShellRoot {
+    id: root
+    property var inputs: %s
+    property int index: 0
+    function advance() {
+        if (index === inputs.length) {
+            console.log("TEST_RESULT finished")
+            Qt.quit()
+        } else LauncherSearch.query = "=" + inputs[index++]
+    }
+    Component.onCompleted: {
+        GlobalStates.overviewOpen = true
+        Qt.callLater(advance)
+    }
+    Connections {
+        target: LauncherSearch
+        function onMathResultChanged() {
+            if (LauncherSearch.mathResult === "ok") Qt.callLater(root.advance)
+        }
+    }
+    Timer { running: true; interval: 6000; onTriggered: Qt.quit() }
+}
+""" % json.dumps(fast + full)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shell, _, env = self._stage_shell(root, scenario, cliphist_script="#!/bin/sh\nexit 0\n")
+            cfg = shell / "modules/common/Config.qml"
+            cfg.write_text(cfg.read_text().replace("nonAppResultDelay: 1000", "nonAppResultDelay: 5"))
+            calc = root / "bin/qalc"
+            calc.write_text("""#!/usr/bin/python3
+import json, os, sys
+with open(os.environ["TEST_ROOT"] + "/commands", "a") as log:
+    print(json.dumps(sys.argv[1:]), file=log)
+print("ok")
+""")
+            calc.chmod(0o700)
+            result = subprocess.run(["qs", "-p", str(shell)], env=env, text=True,
+                                    capture_output=True, timeout=10)
+            log = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, log)
+            self.assertIn("TEST_RESULT finished", log)
+            commands = [json.loads(line) for line in (root / "commands").read_text().splitlines()]
+            self.assertEqual(commands, [["-t", "-nofunctions", expr] for expr in fast]
+                             + [["-t", expr] for expr in full])
+
     def test_calculator_edits_and_late_reply(self):
         scenario = r"""import QtQuick
 import Quickshell
@@ -2044,9 +2098,9 @@ ShellRoot {
             cfg.write_text(cfg.read_text().replace("nonAppResultDelay: 1000", "nonAppResultDelay: 30"))
             calc = root / "bin/qalc"
             calc.write_text("""#!/bin/sh
-case "$2" in
-    '2+3') echo 5 ;;
-    late) sleep .15; echo stale ;;
+case "$*" in
+    '-t -nofunctions 2+3') echo 5 ;;
+    '-t late') sleep .15; echo stale ;;
     *) echo unexpected ;;
 esac
 """)
