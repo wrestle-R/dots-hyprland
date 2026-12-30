@@ -39,7 +39,8 @@ def summarize(database, now=None):
     latest = None
     local_start = start.replace(tzinfo=None)
     local_now = now.replace(tzinfo=None)
-    boundaries = [local_start + timedelta(days=i) for i in range(8)]
+    first_day = local_start.toordinal()
+    day_ends = [local_start + timedelta(days=i) for i in range(1, 7)] + [local_now]
     minute = timedelta(minutes=1)
     # mode=ro never creates a missing database. Do not use immutable=1 on a
     # live collector database: committed WAL pages must remain visible.
@@ -79,11 +80,19 @@ def summarize(database, now=None):
                 sample_end if ended or seen else sample_start)
             if latest is None or checkpoint > latest:
                 latest = checkpoint
-            cursor = local_start if sample_start < local_start else sample_start
+            # Match the local date directly, even when rows arrive out of order.
+            # Only clipped or overnight intervals need the splitting loop.
+            index = sample_start.toordinal() - first_day
+            if 0 <= index < 7 and sample_start < sample_end <= day_ends[index]:
+                buckets[index] += (sample_end - sample_start).total_seconds() / 60
+                continue
+            cursor = sample_start
+            if cursor < local_start:
+                cursor = local_start
+                index = 0
             stop = local_now if sample_end > local_now else sample_end
-            index = (cursor - local_start).days
             while cursor < stop:
-                boundary = boundaries[index + 1]
+                boundary = day_ends[index]
                 end = stop if stop < boundary else boundary
                 buckets[index] += (end - cursor).total_seconds() / 60
                 cursor = end

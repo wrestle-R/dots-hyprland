@@ -71,6 +71,16 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(result["todayMinutes"], 1.51)
         self.assertEqual(result["latestAt"], "2026-10-26T00:01:30.500000+05:30")
 
+    def test_out_of_order_intervals_use_local_days_and_clip_at_now(self):
+        self.now = summary.parse_timestamp("2026-11-02T00:01:00+05:30")
+        # The US clock repeats 01:00, but these instants are 30 minutes apart.
+        self.add("2026-11-01T01:45:00-04:00", "2026-11-01T01:15:00-05:00")
+        self.add("2026-11-01T18:29:30Z", "2026-11-01T18:35:00Z")
+        self.add("2026-10-27T23:45:00+05:30", "2026-10-28T00:00:00+05:30")
+        days = self.result()["days"]
+        self.assertEqual([day["minutes"] for day in days], [15, 0, 0, 0, 0, 30.5, 1])
+        self.assertEqual([day["date"] for day in days[-2:]], ["2026-11-01", "2026-11-02"])
+
     def test_missing_offset_remains_an_error(self):
         self.add("2026-10-26T01:59:00.000", "2026-10-26T07:30:30.000+05:30")
         with self.assertRaisesRegex(ValueError, "no timezone"):
