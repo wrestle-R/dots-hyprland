@@ -39,6 +39,24 @@ ShellRoot {
         }
         return null;
     }
+    function checkBackspace() {
+        const prefix = "Fixture";
+        const query = prefix + " 02 application";
+        const broad = AppSearch.fuzzyQuery(prefix);
+        check(broad.length >= 80, "Expected a broad result list");
+        const order = broad.map(app => app.id).join("|");
+        for (let i = prefix.length + 1; i <= query.length; ++i)
+            AppSearch.fuzzyQuery(query.slice(0, i));
+        for (let i = query.length - 1; i > prefix.length; --i)
+            AppSearch.fuzzyQuery(query.slice(0, i));
+        const back = AppSearch.fuzzyQuery(prefix);
+        check(back === broad, "Backspace recomputed the broad results");
+        check(back.map(app => app.id).join("|") === order, "Backspace reordered apps");
+        if (!AppSearch.sloppySearch) {
+            check(AppSearch.fuzzyQuery(prefix + " ") === broad, "Repeated fuzzy lookup on space");
+            check(AppSearch.fuzzyQuery(" ") !== AppSearch.fuzzyQuery(""), "Blank query replaced by empty query");
+        }
+    }
     function check(ok, message) { if (!ok) throw Error(message); }
     Item {
         width: 900; height: 800
@@ -72,6 +90,7 @@ ShellRoot {
                 search.testDrawer.expanded = true;
                 root.check(search.testDrawer.catalog === ordered, "Catalog rebuilt");
                 search.testDrawer.expanded = false;
+                root.checkBackspace();
                 search.setSearchingText("Fixture"); restart();
                 break;
             case 2:
