@@ -1992,6 +1992,71 @@ ShellRoot {
             self.assertIn("__WIPE__", events[4:])
             self.assertNotIn("5\tsecond", events[4:])
 
+    def test_calculator_edits_and_late_reply(self):
+        scenario = r"""import QtQuick
+import Quickshell
+import qs
+import qs.services
+ShellRoot {
+    id: root
+    property int step: 0
+    property var answers: []
+    Connections {
+        target: LauncherSearch
+        function onMathResultChanged() {
+            if (LauncherSearch.mathResult) root.answers.push(LauncherSearch.mathResult)
+        }
+    }
+    Component.onCompleted: {
+        GlobalStates.overviewOpen = true
+        LauncherSearch.query = "1password"
+        LauncherSearch.query = "=2+"
+        LauncherSearch.query = "=2+3"
+    }
+    Timer {
+        running: true; repeat: true; interval: 20
+        onTriggered: {
+            if (root.step === 0 && LauncherSearch.mathResult === "5") {
+                root.step++
+                LauncherSearch.query = "=late"
+            } else if (root.step === 1 && LauncherSearch.activeCalculation) {
+                root.step++
+                LauncherSearch.query = ""
+                finish.start()
+            }
+        }
+    }
+    Timer {
+        id: finish; interval: 350
+        onTriggered: {
+            console.log("TEST_RESULT " + JSON.stringify([root.answers, LauncherSearch.mathResult,
+                !LauncherSearch.activeCalculation, LauncherSearch.results.length]))
+            Qt.quit()
+        }
+    }
+    Timer { running: true; interval: 3000; onTriggered: Qt.quit() }
+}
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shell, _, env = self._stage_shell(root, scenario, cliphist_script="#!/bin/sh\nexit 0\n")
+            cfg = shell / "modules/common/Config.qml"
+            cfg.write_text(cfg.read_text().replace("nonAppResultDelay: 1000", "nonAppResultDelay: 30"))
+            calc = root / "bin/qalc"
+            calc.write_text("""#!/bin/sh
+case "$2" in
+    '2+3') echo 5 ;;
+    late) sleep .15; echo stale ;;
+    *) echo unexpected ;;
+esac
+""")
+            calc.chmod(0o700)
+            result = subprocess.run(["qs", "-p", str(shell)], env=env, text=True,
+                                    capture_output=True, timeout=8)
+            log = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, log)
+            self.assertIn('TEST_RESULT [["5"],"",true,0]', log)
+
     def test_app_queries_clear_preloaded_and_pending_pin_state_once(self):
         scenario = r"""import QtQuick
 import Quickshell
