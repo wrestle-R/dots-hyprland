@@ -1,5 +1,4 @@
 """Exercise Slumber's monitor reader with a fake compositor and no display controls."""
-import os
 from pathlib import Path
 import socket
 import subprocess

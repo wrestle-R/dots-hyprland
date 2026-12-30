@@ -1,5 +1,4 @@
 """Regression checks for geometric layout, clipboard preservation, cleanup and installer rollback."""
-import importlib.util
 import json
 from pathlib import Path
 import sys

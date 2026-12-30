@@ -1,6 +1,5 @@
 """Exercise the real wallpaper model and navigation with a harmless switch command."""
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess

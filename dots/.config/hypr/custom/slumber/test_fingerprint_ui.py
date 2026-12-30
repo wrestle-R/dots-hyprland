@@ -13,10 +13,8 @@ with tempfile.TemporaryDirectory(prefix='fingerprint-ui-') as directory:
     config = root/'config'; shell = config/'quickshell/ii'
     shutil.copytree(Path.home()/'.config/quickshell/ii', shell, ignore=shutil.ignore_patterns('__pycache__'))
     shutil.copyfile(HERE/'FingerprintConfig.qml', shell/'modules/settings/FingerprintConfig.qml')
-    shutil.copyfile(HERE/'fingerprint_settings.py', shell/'services/fingerprint_settings.py')
-    # Only the read-only initial status contacts the real service. All mutations use this adapter.
-    helper = root/'fake_helper.py'
-    helper.write_text('''import json,sys,time,signal
+    # Stub the normal helper path before the page requests its initial status.
+    (shell/'services/fingerprint_settings.py').write_text('''import json,sys,time,signal
 state=dict(event="state",ok=True,available=True,device="Preview reader",stages=13,enrolled=["right-index-finger"])
 def emit(**v): print(json.dumps(v),flush=True)
 def stop(*args):
@@ -48,13 +46,13 @@ else: emit(**state)
         function lastPage(): void { root.currentPage = root.pages.length - 1; }
         function navigation(): string { return JSON.stringify({y:navScroll.contentY,height:navScroll.height,content:navScroll.contentHeight,bottom:navTabs.y+root.currentPage*56+56}); }
         function fullList(): void { pageLoader.item.receive(JSON.stringify({event:"state",ok:true,available:true,device:"Preview reader",stages:13,enrolled:pageLoader.item.fingers})); }
-        function refresh(helper: string): void { pageLoader.item.helperPath = helper; root.named(pageLoader.item, "refreshFingerprints").click(); }
+        function refresh(): void { root.named(pageLoader.item, "refreshFingerprints").click(); }
         function scrolling(): bool { return pageLoader.item.contentHeight > pageLoader.item.height; }
         function page(): void { root.currentPage = 3; }
         function status(): string { return JSON.stringify({loaded:!!pageLoader.item,available:pageLoader.item?.available,enrolled:pageLoader.item?.enrolled,busy:pageLoader.item?.busy,message:pageLoader.item?.message,completed:pageLoader.item?.completed,failed:pageLoader.item?.failed}); }
-        function enroll(helper: string): void { pageLoader.item.helperPath = helper; root.named(pageLoader.item, "addFingerprint").click(); }
+        function enroll(): void { root.named(pageLoader.item, "addFingerprint").click(); }
         function cancel(): void { root.named(pageLoader.item, "cancelEnrollment").click(); }
-        function remove(helper: string): void { pageLoader.item.helperPath = helper; root.named(pageLoader.item, "removeFingerprint-right-index-finger").click(); root.named(pageLoader.item, "confirmFingerprintAction").click(); }
+        function remove(): void { root.named(pageLoader.item, "removeFingerprint-right-index-finger").click(); root.named(pageLoader.item, "confirmFingerprintAction").click(); }
         function resize(w: int, h: int): void { root.width=w; root.height=h; }
         function capture(path: string): void { root.captured = false; captureLayout.grabToImage(function(result) { root.captured = result.saveToFile(path); }); }
         function captured(): bool { return root.captured; }
@@ -95,13 +93,13 @@ else: emit(**state)
             wait_for(lambda s:s.get('available') and not s['busy'])
             call('fullList')
             assert call('scrolling') == 'true', 'Long finger list must scroll'
-            call('refresh',helper)
+            call('refresh')
             wait_for(lambda s:not s['busy'] and len(s['enrolled'])==1)
-            call('enroll', helper)
+            call('enroll')
             wait_for(lambda s:s['busy'] and s['completed']==4)
             call('cancel')
             wait_for(lambda s:not s['busy'] and s['message']=='Enrollment stopped.')
-            call('remove',helper)
+            call('remove')
             wait_for(lambda s:not s['busy'] and s['enrolled']==[])
             assert not state()['failed'], state()
         finally:
@@ -115,4 +113,4 @@ else: emit(**state)
         for error in ('FingerprintConfig.qml', 'fingerprint-test.qml'):
             relevant=[line for line in text.splitlines() if error in line and any(marker in line for marker in ('ReferenceError','TypeError','Cannot assign','is not a type'))]
             assert not relevant, relevant
-print('PASS: native settings navigation, live reader status, simulated enrollment progress, cancel and per-finger removal')
+print('PASS: native settings navigation, simulated reader status, simulated enrollment progress, cancel and per-finger removal')

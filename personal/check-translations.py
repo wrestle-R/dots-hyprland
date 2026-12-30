@@ -1,6 +1,5 @@
 """Exercise the actual translation singleton in an isolated QuickShell configuration."""
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess

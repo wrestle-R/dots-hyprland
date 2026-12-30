@@ -1,6 +1,5 @@
 """Exercise shared desktop models without a live compositor, apps or user data."""
 from pathlib import Path
-import os
 import subprocess
 import tempfile
 

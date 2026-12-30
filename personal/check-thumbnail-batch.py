@@ -1,6 +1,5 @@
 """Isolated regression checks for generate-thumbnails-magick.sh."""
 import hashlib
-import os
 from pathlib import Path
 import shutil
 import subprocess

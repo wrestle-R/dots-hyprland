@@ -1167,7 +1167,6 @@ class IntegrationManifestTests(unittest.TestCase):
             self.assertNotEqual(hashlib.sha256(item["after"].encode()).hexdigest(), hashlib.sha256(item["before"].encode()).hexdigest())
 
     def test_manifest_upgrade_from_previous_hashes_and_rejects_unknown(self):
-        import hashlib
         raw = json.loads((HERE / "clipboard-integration.json").read_text())
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

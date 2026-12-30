@@ -64,7 +64,7 @@ def main():
                 deadline=time.monotonic()+25
                 while True:
                     try:
-                        initial=state()
+                        state()
                         break
                     except (ValueError,subprocess.SubprocessError):
                         if process.poll() is not None or time.monotonic()>deadline:

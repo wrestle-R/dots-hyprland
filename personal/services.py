@@ -1,5 +1,4 @@
 """Portable session wiring; hardware/PAM and account enrollment stay separate."""
-from pathlib import Path
 from common import deploy
 
 COMMANDS = {

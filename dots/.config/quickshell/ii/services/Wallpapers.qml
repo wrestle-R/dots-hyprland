@@ -152,7 +152,6 @@ Singleton {
             ? [generateThumbnailsMagickScriptPath, "--size", size, "-d", path]
             : ["bash", "-c", '"$1" --size "$3" --machine_progress -d "$4" || { echo USING_FALLBACK; exec "$2" --size "$3" -d "$4"; }',
                "thumbnail", thumbgenScriptPath, generateThumbnailsMagickScriptPath, size, path]
-        // console.log("[Wallpapers] Updating thumbnails with command ", thumbgenProc.command.join(" "))
         root.thumbnailGenerationProgress = 0
         thumbgenProc.running = true
     }
@@ -176,7 +175,6 @@ Singleton {
             }
         }
         onExited: (exitCode, exitStatus) => {
-            // print("[Wallpapers] Thumbnail generation completed with exit code", exitCode)
             root.thumbnailGenerated(thumbgenProc.directory)
         }
     }

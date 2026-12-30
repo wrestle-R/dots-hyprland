@@ -1,6 +1,5 @@
 """Replay the picker with synthetic windows and a private compositor socket."""
 import json
-import os
 from pathlib import Path
 import socket
 import subprocess

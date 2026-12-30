@@ -1,6 +1,5 @@
 """Verify exact output, atomic cache writes, and speedups for generate_colors_material.py vs 4673040f."""
 import argparse
-import importlib.util
 import os
 import statistics
 import subprocess

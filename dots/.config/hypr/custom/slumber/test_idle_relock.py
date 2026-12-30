@@ -1,5 +1,4 @@
 """Replay the native Slumber singleton offscreen. No real desktop or power commands."""
-import os
 from pathlib import Path
 import shutil
 import subprocess

@@ -114,10 +114,21 @@ ShellRoot {
         Config.blockWrites = true;
     }
     Timer {
+        id: scenario
         interval: 1050; running: true; repeat: true
         property int step: 0
         onTriggered: {
             const view = search.testList;
+            // Desktop file notifications can arrive after the next timer tick.
+            // Wait for the source entry, then check the derived views as before.
+            if (step >= 4 && step < 8) {
+                const entry = DesktopEntries.applications.values.find(app => app.id === "new");
+                if ((step === 4 && !entry) ||
+                    (step === 5 && entry?.icon !== "fixture-sky") ||
+                    (step === 6 && entry?.name !== "Éditeur-İstanbul") ||
+                    (step === 7 && entry))
+                    return;
+            }
             switch (++step) {
             case 1:
                 root.check(Config.options.panelFamily === Quickshell.env("TEST_PANEL"), "Panel selection");
@@ -255,5 +266,8 @@ ShellRoot {
             }
         }
     }
-    Timer { interval: 14000; running: true; onTriggered: Qt.quit() }
+    Timer { interval: 20000; running: true; onTriggered: {
+        console.error("Launcher timed out after step", scenario.step);
+        Qt.quit();
+    } }
 }

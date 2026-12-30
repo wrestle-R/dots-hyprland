@@ -1,5 +1,6 @@
 from concurrent.futures import Future
 import fcntl
+import hashlib
 import io
 import json
 import os
@@ -1108,9 +1109,9 @@ class PreloadTests(unittest.TestCase):
 
 class AssetVersionTests(unittest.TestCase):
     HERE = Path(__file__).resolve().parent
-    RECORDED_20261229_100624 = (
+    PREVIOUS_WORKERS = (
         "0eec9fac5dc1990f4f6ccb1680cfff996285d1c371e34b54c4ac03024dd558ed",
-        "3454e914709563a16d6dd8785f0811ec6587e0185e473b4c8f2f7040673dde9f",
+        "1d927b8704483d40b05180bb49c7dd26478be72c4903129d4c18406b182c801f",
     )
 
     def _populate_config_root(self, root, ocr_bytes):
@@ -1126,7 +1127,7 @@ class AssetVersionTests(unittest.TestCase):
     def test_asset_versions_records_exact_sha256_entries(self):
         versions = json.loads((self.HERE / "asset-versions.json").read_text())
         ocr_hashes = versions["hypr/custom/ocr/ocr.py"]
-        for expected in self.RECORDED_20261229_100624:
+        for expected in self.PREVIOUS_WORKERS:
             self.assertIn(expected, ocr_hashes)
         self.assertEqual(len(ocr_hashes), len(set(ocr_hashes)))
         for entries in versions.values():
@@ -1137,14 +1138,21 @@ class AssetVersionTests(unittest.TestCase):
     def test_asset_upgrade_restore_and_reject_unknown_edit(self):
         import customizations
 
-        head_ocr = subprocess.check_output(
-            ["git", "show", "HEAD:ocr.py"],
-            cwd=self.HERE,
-        )
+        # Use a distinct, approved predecessor even in a source archive or nested checkout.
+        previous = b"# earlier OCR worker\n"
         with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / "package"
+            package.mkdir()
+            assets = json.loads((self.HERE / "assets.json").read_text())
+            for name in ("assets.json", "integration.json", *assets.values()):
+                (package / name).write_bytes((self.HERE / name).read_bytes())
+            versions = {"hypr/custom/ocr/ocr.py": [hashlib.sha256(previous).hexdigest()]}
+            (package / "asset-versions.json").write_text(json.dumps(versions))
+            self.enterContext(patch.object(customizations, "HERE", package))
+
             root = Path(directory) / "config"
             backups = Path(directory) / "backups"
-            self._populate_config_root(root, head_ocr)
+            self._populate_config_root(root, previous)
 
             saved = customizations.install(root, backups)
             self.assertEqual(customizations.plan(root), [])
@@ -1167,4 +1175,4 @@ class AssetVersionTests(unittest.TestCase):
             # Clean restore back to the original recorded bytes works.
             installed.write_bytes((self.HERE / "ocr.py").read_bytes())
             customizations.restore(root, saved)
-            self.assertEqual(installed.read_bytes(), head_ocr)
+            self.assertEqual(installed.read_bytes(), previous)

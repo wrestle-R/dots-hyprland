@@ -10,7 +10,6 @@ import statistics
 import subprocess
 import tempfile
 import sys
-import time
 from PIL import Image, ImageDraw, ImageFont
 
 HERE=Path(__file__).resolve().parent

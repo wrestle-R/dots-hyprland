@@ -1,6 +1,5 @@
 """Exercise the placement process and color requests without changing a wallpaper."""
 from pathlib import Path
-import os
 import subprocess
 import tempfile
 
