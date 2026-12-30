@@ -17,9 +17,8 @@ with tempfile.TemporaryDirectory() as tmp:
     code = code.replace("id: drawer", """id: drawer
     property int tips: 0
     property int tiles: 0
-    property var view: grid
     property var fixture: []""", 1)
-    code = code.replace("model: drawer.expanded ? drawer.catalog : drawer.quickApps", "model: drawer.fixture")
+    code = code.replace("AppSearch.list.map(app =>", "drawer.fixture.map(app =>", 1)
     code = code.replace("id: tile", """id: tile
             Component.onCompleted: drawer.tiles++
             property bool simulateHover: false
@@ -41,7 +40,7 @@ ShellRoot {
     }
     function check(ok, label) { if (!ok) throw Error(label) }
     function checkVisibleTiles(expectedEdge) {
-        const grid = drawer.view
+        const grid = drawer.activeGrid
         const top = grid.contentY - grid.originY
         const first = Math.floor(top / grid.cellHeight) * drawer.columns
         const end = Math.ceil((top + grid.height) / grid.cellHeight) * drawer.columns
@@ -54,18 +53,27 @@ ShellRoot {
     Component.onCompleted: {
         Config.blockWrites = true
         drawer.fixture = Array.from({length:200}, (_,i) => ({
-            name:i===0 ? "App" : "Deliberately long application name " + i, id:String(i), icon:""
+            name:i===0 ? "App" : "Deliberately long application name " + String(i).padStart(3, "0"),
+            id:String(i), icon:""
         }))
     }
     Timer {
         interval:500; running:true
         onTriggered: {
-            const grid=drawer.view
+            const grid=drawer.activeGrid
             drawer.ensurePolished()
             grid.forceLayout()
             console.log("INITIAL", drawer.tiles, drawer.tips)
             test.check(drawer.tiles >= 8 && drawer.tips === 0, "eager tooltips")
             const first=grid.itemAtIndex(0), second=grid.itemAtIndex(1)
+            grid.currentIndex = 2
+            drawer.expanded = false
+            test.check(drawer.activeGrid !== grid && !grid.visible, "catalog still visible")
+            drawer.expanded = true
+            drawer.ensurePolished()
+            grid.forceLayout()
+            test.check(grid.currentIndex === 0 && grid.itemAtIndex(0) === first, "reopen reset or reuse")
+            test.checkVisibleTiles(0)
             first.simulateHover=true
             test.check(!first.hint.item, "hint for short label")
             first.simulateHover=false
@@ -86,6 +94,14 @@ ShellRoot {
             test.checkVisibleTiles(0)
             test.check(grid.currentIndex===selected, "scroll changed selection")
             test.check(changes===drawer.tips, "created while scrolling")
+            drawer.expanded = false
+            drawer.fixture = drawer.fixture.slice(1)
+            grid.forceLayout()
+            test.check(grid.count === 0, "stale hidden catalog")
+            drawer.expanded = true
+            drawer.ensurePolished()
+            grid.forceLayout()
+            test.check(grid.count === 199 && grid.itemAtIndex(0).modelData.id === "1", "stale first app")
             console.log("DRAWER_GRID_OK",drawer.tiles,drawer.tips)
             Qt.quit()
         }

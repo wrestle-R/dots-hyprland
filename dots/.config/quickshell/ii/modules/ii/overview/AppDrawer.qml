@@ -13,12 +13,22 @@ ColumnLayout {
     transformOrigin: Item.Top
     onVisibleChanged: {
         if (visible) reveal.restart();
-        else expanded = false;
+        else {
+            reveal.stop();
+            if (typeof browse.cancelRipple === "function") browse.cancelRipple();
+            expanded = false;
+        }
     }
     onExpandedChanged: {
-        if (expanded) catalogRequested = true;
+        if (expanded) {
+            catalogRequested = true;
+            allApps.model = catalog;
+        }
         if (visible) reveal.restart();
     }
+    // Discard obsolete tiles while closed. Rebuild only on the next visit.
+    onCatalogChanged: allApps.model = expanded ? catalog : null
+    readonly property GridView activeGrid: expanded ? allApps : pins
     // The retained drawer can reopen many times before its loader expires.
     property bool catalogRequested: false
     readonly property var catalog: {
@@ -31,7 +41,7 @@ ColumnLayout {
     ParallelAnimation {
         id: reveal
         NumberAnimation { target: drawer; property: "scale"; from: 0.97; to: 1; duration: 95; easing.type: Easing.OutCubic }
-        NumberAnimation { target: grid; property: "opacity"; from: 0.45; to: 1; duration: 85 }
+        NumberAnimation { target: drawer.activeGrid; property: "opacity"; from: 0.45; to: 1; duration: 85 }
     }
     signal returnToSearch()
     property bool expanded: false
@@ -49,9 +59,9 @@ ColumnLayout {
         return row;
     }
     function focusGrid() {
-        if (!grid.count) return;
-        grid.currentIndex = 0;
-        grid.forceActiveFocus();
+        if (!drawer.activeGrid.count) return;
+        drawer.activeGrid.currentIndex = 0;
+        drawer.activeGrid.forceActiveFocus();
     }
 
     RowLayout {
@@ -73,7 +83,7 @@ ColumnLayout {
             Accessible.name: caption.text
             onClicked: {
                 drawer.expanded = !drawer.expanded;
-                grid.positionViewAtBeginning();
+                drawer.activeGrid.positionViewAtBeginning();
                 drawer.returnToSearch();
             }
             contentItem: RowLayout {
@@ -93,10 +103,27 @@ ColumnLayout {
             }
         }
     }
-    GridView {
+    // Switching a GridView's model destroys its delegates, even with reuseItems.
+    // Keep both views until SearchWidget expires this drawer.
+    AppGrid {
+        id: pins
+        visible: !drawer.expanded
+        model: width > 0 ? drawer.quickApps : null
+        implicitHeight: cellHeight
+    }
+    AppGrid {
+        id: allApps
+        visible: drawer.expanded
+        implicitHeight: Math.min(4, Math.ceil(count / drawer.columns)) * cellHeight
+    }
+    component AppGrid: GridView {
         id: grid
+        onVisibleChanged: if (!visible && count) {
+            cancelFlick();
+            currentIndex = 0;
+            positionViewAtBeginning();
+        }
         Layout.fillWidth: true
-        implicitHeight: drawer.expanded ? Math.min(4, Math.ceil(count / drawer.columns)) * cellHeight : cellHeight
         cellWidth: width / drawer.columns
         cellHeight: 86
         reuseItems: true
@@ -104,7 +131,6 @@ ColumnLayout {
         cacheBuffer: cellHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        model: drawer.expanded ? drawer.catalog : drawer.quickApps
         Keys.onUpPressed: {
             if (currentIndex < drawer.columns) drawer.returnToSearch();
             else moveCurrentIndexUp();
@@ -117,6 +143,10 @@ ColumnLayout {
             GridView.onReused: pooled = false
             GridView.onPooled: {
                 pooled = true
+                resetPress()
+            }
+            onVisibleChanged: if (!visible && !pooled) resetPress()
+            function resetPress() {
                 down = undefined
                 if (typeof tile.cancelRipple === "function") tile.cancelRipple()
             }
@@ -140,12 +170,14 @@ ColumnLayout {
                     height: 42
                     Image {
                         id: appIcon
+                        cache: false
                         anchors.fill: parent
-                        asynchronous: drawer.expanded
+                        asynchronous: grid === allApps
                         sourceSize: Qt.size(42, 42)
                         fillMode: Image.PreserveAspectFit
                         readonly property string icon: tile.modelData.icon?.trim() ?? ""
-                        source: !icon ? "" : icon.startsWith("/") ? "file://" + icon
+                        // Resolve against the current icon theme on every visit.
+                        source: !grid.visible || !icon ? "" : icon.startsWith("/") ? "file://" + icon
                             : Quickshell.iconPath(icon, true)
                     }
                     Rectangle {
