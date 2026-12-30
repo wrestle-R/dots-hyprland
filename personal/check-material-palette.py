@@ -1,11 +1,9 @@
-"""Verify exact output, atomic cache writes, and speedups for generate_colors_material.py vs 4673040f."""
+"""Verify exact output, atomic cache writes and resize behavior for generate_colors_material.py vs 4673040f."""
 import argparse
 import os
-import statistics
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 import numpy as np
@@ -263,50 +261,8 @@ for mode, channels in [("RGB",3),("RGBA",4)]:
     subprocess.run([PYTHON, "-c", helper_check], check=True, stdout=subprocess.DEVNULL)
 
 
-def benchmark(head: Path, fixtures: dict[str, Path], work: Path, tmp_dir: Path, rounds: int) -> None:
-    env = {**os.environ, "TMPDIR": str(tmp_dir)}
-    ts = str(TERMSCHEME)
-    benches = [
-        ("4K JPG + term + cache", ["--path", str(fixtures["wall_4k.jpg"]), "--mode", "dark", "--scheme", "scheme-vibrant", "--termscheme", ts, "--blend_bg_fg", "--cache", str(work / "bench_cache.txt")]),
-        ("4K PNG + term", ["--path", str(fixtures["wall_4k.png"]), "--mode", "dark", "--scheme", "scheme-vibrant", "--termscheme", ts, "--blend_bg_fg"]),
-        ("4K WEBP + term", ["--path", str(fixtures["wall_4k.webp"]), "--mode", "dark", "--scheme", "scheme-vibrant", "--termscheme", ts, "--blend_bg_fg"]),
-        ("4K RGBA opaque + term", ["--path", str(fixtures["wall_4k_rgba_opaque.png"]), "--mode", "dark", "--scheme", "scheme-vibrant", "--termscheme", ts, "--blend_bg_fg"]),
-        ("4K RGBA semi + term", ["--path", str(fixtures["wall_4k_rgba_semi.png"]), "--mode", "dark", "--scheme", "scheme-vibrant", "--termscheme", ts, "--blend_bg_fg"]),
-        ("1080 JPG + term", ["--path", str(fixtures["wall_1080.jpg"]), "--mode", "dark", "--scheme", "scheme-vibrant", "--termscheme", ts, "--blend_bg_fg"]),
-        ("Portrait 4K PNG + term", ["--path", str(fixtures["portrait_4k.png"]), "--mode", "dark", "--scheme", "scheme-vibrant", "--termscheme", ts, "--blend_bg_fg"]),
-        ("color + term", ["--color", "#336699", "--mode", "dark", "--scheme", "scheme-vibrant", "--termscheme", ts, "--blend_bg_fg"]),
-        ("color (no term)", ["--color", "#336699", "--mode", "dark", "--scheme", "scheme-vibrant"]),
-    ]
-
-    print(f"\nBenchmark ({rounds} paired alternating cold runs, python={PYTHON}):")
-    print(f"  {'Case':24s} {'BASE med':>10s} {'NEW med':>10s} {'Delta':>10s} {'Speedup':>9s} {'BASE min':>10s} {'NEW min':>10s}")
-    for label, cli_args in benches:
-        # Warm filesystem/pyc cache once
-        run_cli(head, cli_args, env)
-        run_cli(CANDIDATE, cli_args, env)
-        t_head: list[float] = []
-        t_new: list[float] = []
-        for i in range(rounds):
-            order = [("head", head, t_head), ("new", CANDIDATE, t_new)]
-            if i % 2 == 1:
-                order.reverse()
-            for _, script, bucket in order:
-                t0 = time.perf_counter()
-                run_cli(script, cli_args, env)
-                bucket.append((time.perf_counter() - t0) * 1000.0)
-        hm = statistics.median(t_head)
-        nm = statistics.median(t_new)
-        delta = nm - hm
-        speedup = hm / nm
-        print(f"  {label:24s} {hm:8.1f}ms {nm:8.1f}ms {delta:+8.1f}ms {speedup:8.2f}x {min(t_head):8.1f}ms {min(t_new):8.1f}ms")
-
-
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--rounds", type=int, default=7, help="paired benchmark rounds per case")
-    ap.add_argument("--skip-bench", action="store_true", help="only run exactness and atomic cache checks")
-    args = ap.parse_args()
-
+    argparse.ArgumentParser(description=__doc__).parse_args()
     with tempfile.TemporaryDirectory(prefix="check-material-palette-") as tmp:
         root = Path(tmp)
         work = root / "work"
@@ -319,9 +275,6 @@ def main() -> None:
         case_count = verify_exact_outputs(head, fixtures, work, tmp_dir)
         verify_atomic_cache_and_resize(head, fixtures, work)
         print(f"PASS: {case_count} exact CLI/output/cache cases + atomic write + resize parity")
-
-        if not args.skip_bench:
-            benchmark(head, fixtures, work, tmp_dir, args.rounds)
 
 
 if __name__ == "__main__":

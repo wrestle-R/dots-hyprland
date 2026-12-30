@@ -26,18 +26,6 @@ Item {
     }
 """ + escape + highlight.replace("StringUtils.", "root.") +
         highlight.replace("StringUtils.escapeHtml", "root.oldEscape").replace("highlightContent", "original") + """
-    function bench(rows, needle) {
-        const samples = [[],[]]
-        for (let pair = 0; pair < 9; ++pair) {
-            for (const n of [pair%2,1-pair%2]) {
-                const fn = n ? highlightContent : original
-                const t = Date.now()
-                for (let i=0; i<500; ++i) for (const s of rows) fn(s,needle)
-                samples[n].push(Date.now()-t)
-            }
-        }
-        console.log("Median ms for",rows.length*500,"labels",samples.map(r=>r.sort((a,b)=>a-b)[4]))
-    }
     Timer { running:true; interval:4000; onTriggered: Qt.quit() }
     Component.onCompleted: {
         const labels = ["Calculator","Calendar","Code Editor","Camera","Chromium","Color Picker","Chat","Character Map"]
@@ -50,9 +38,6 @@ Item {
                 ++count
             }
         }
-        fontType="main"
-        bench(labels, "ca")
-        bench(["<b>Hello</b>", "a&b", "<tag>".repeat(50)], "a")
         console.log("HIGHLIGHT_OK",count)
         Qt.callLater(Qt.quit)
     }

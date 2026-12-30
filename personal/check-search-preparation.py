@@ -1,4 +1,4 @@
-"""Compare Qt search ranking and first-query timing against the original accent check or a Git revision."""
+"""Compare Qt search ranking and normalization against the original accent check or a Git revision."""
 import json
 import os
 from pathlib import Path
@@ -25,21 +25,9 @@ import "before.js" as Old
 import "after.js" as New
 Item {
     function prepare(engine, rows) { return rows.map(row => engine.prepare(row)) }
-    function run(engine, rows) { return engine.go("h", prepare(engine, rows)).length }
     function result(engine, rows, query, limit) {
         const found = engine.go(query, rows, {limit:limit, all:true})
         return JSON.stringify([found.total, found.map(row => [row.target,row.score,row.indexes])])
-    }
-    function bench(rows) {
-        const samples = [[], []]
-        for (let pair=0; pair<12; ++pair) {
-            for (const i of [pair%2,1-pair%2]) {
-                const start = Date.now()
-                for (let pass=0; pass<2; ++pass) run(i ? New : Old, rows)
-                if (pair) samples[i].push((Date.now()-start)/2)
-            }
-        }
-        console.log("MEDIAN_MS", samples.map(list => list.sort((a,b) => a-b)[5]))
     }
     Component.onCompleted: {
         const emoji = """ + json.dumps(emoji) + """
@@ -56,7 +44,6 @@ Item {
                 ++checks
             }
         }
-        bench(emoji)
         console.log("PREP_OK",checks,emoji.length)
         Qt.callLater(Qt.quit)
     }

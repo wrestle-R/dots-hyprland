@@ -32,8 +32,10 @@ ShellRoot {
         id: changeCatalog
         property string apps: Quickshell.env("XDG_DATA_HOME") + "/applications/"
         property string source: "new.pending"
+        // Keep the inode and emit a metadata event. The directory watch can
+        // miss a content-only overwrite on filesystems such as ext4.
         command: source === "new.icon" || source === "new.renamed"
-            ? ["dd", "if=" + apps + source, "of=" + apps + "new.desktop", "conv=notrunc", "status=none"]
+            ? ["cp", "--preserve=mode", apps + source, apps + "new.desktop"]
             : ["mv", apps + source, apps + (source === "new.desktop" ? "new.pending" : "new.desktop")]
     }
     function find(item, name) {
