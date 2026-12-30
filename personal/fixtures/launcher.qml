@@ -59,6 +59,24 @@ ShellRoot {
             check(updated.get("Code") === replacement, "Stale desktop ID");
         }
     }
+    function checkPreparedRows() {
+        for (const field of ["name", "icon"]) {
+            const prepare = AppSearch.prepareField(field);
+            const a = { id: "a", name: "A", icon: "shared" };
+            const b = { id: "b", name: "B", icon: "shared" };
+            const c = { id: "c", name: "C", icon: "other" };
+            const original = prepare([a, b, c]);
+            const removed = prepare([a, c]);
+            check(removed[0] === original[0] && removed[1] === original[2], "Lost unchanged rows");
+            const added = prepare([a, b, c]);
+            check(added[1] !== original[1] && added[2] === original[2], "Bad insertion");
+            b[field] = "İstanbul ";
+            const changed = prepare([c, b, a]);
+            check(changed[0] === original[2] && changed[1].name.target === "İstanbul  ", "Stale field on reorder");
+            const replacement = { id: "b", name: b.name, icon: b.icon };
+            check(prepare([c, replacement, a])[1].entry === replacement, "Reused a replaced entry");
+        }
+    }
     function checkBackspace() {
         const prefix = "Fixture";
         const query = prefix + " 02 application";
@@ -111,6 +129,7 @@ ShellRoot {
                 root.check(search.testDrawer.catalog === ordered, "Catalog rebuilt");
                 search.testDrawer.expanded = false;
                 root.checkAppIndex();
+                root.checkPreparedRows();
                 root.checkBackspace();
                 search.setSearchingText("Fixture"); restart();
                 break;
