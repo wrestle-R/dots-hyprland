@@ -21,6 +21,7 @@ ShellRoot {
     }
     property int catalogChanges: 0
     property var preparedFixture
+    property var preparedIcon
     Connections {
         target: AppSearch
         function onListChanged() { root.catalogChanges++; }
@@ -29,7 +30,9 @@ ShellRoot {
         id: changeCatalog
         property string apps: Quickshell.env("XDG_DATA_HOME") + "/applications/"
         property string source: "new.pending"
-        command: ["mv", apps + source, apps + (source === "new.desktop" ? "new.pending" : "new.desktop")]
+        command: source === "new.icon"
+            ? ["dd", "if=" + apps + source, "of=" + apps + "new.desktop", "conv=notrunc", "status=none"]
+            : ["mv", apps + source, apps + (source === "new.desktop" ? "new.pending" : "new.desktop")]
     }
     function find(item, name) {
         if (item.objectName === name) return item;
@@ -163,6 +166,7 @@ ShellRoot {
                 summary.usage = null;
                 root.check(root.metric.text === "—", "Unavailable usage");
                 root.preparedFixture = AppSearch.preppedNames.find(row => row.entry.id === "fixture-2");
+                root.preparedIcon = AppSearch.preppedIcons.find(row => row.entry.id === "fixture-2");
                 search.setSearchingText("Hotadded");
                 changeCatalog.running = true;
                 break;
@@ -173,18 +177,34 @@ ShellRoot {
                 const kept = AppSearch.preppedNames.find(row => row.entry.id === "fixture-2");
                 if (kept.entry === root.preparedFixture.entry)
                     root.check(kept.name === root.preparedFixture.name, "Unchanged name prepared again");
-                changeCatalog.source = "new.renamed";
+                const icon = AppSearch.preppedIcons.find(row => row.entry.id === "fixture-2");
+                if (icon.entry === root.preparedIcon.entry)
+                    root.check(icon.name === root.preparedIcon.name, "Unchanged icon prepared again");
+                root.check(AppSearch.guessIcon("Hotadded") === "fixture-red", "Missing app icon");
+                AppSearch.fixtureIcon = "fixture-sky";
+                root.check(AppSearch.guessIcon("Hotadded").endsWith("unknown-app.svg"), "Stale theme icon");
+                changeCatalog.source = "new.icon";
                 changeCatalog.running = true;
                 break;
             case 6:
+                root.check(AppSearch.guessIcon("Hotadded") === "fixture-sky", "In-place icon change missed");
+                root.check(AppSearch.preppedIcons.find(row => row.entry.id === "new").name.target === "fixture-sky ",
+                           "Stale icon search text");
+                changeCatalog.source = "new.renamed";
+                changeCatalog.running = true;
+                break;
+            case 7:
                 root.check(!LauncherSearch.results.some(app => app.id === "new"), "Old app name still matches");
                 root.check(AppSearch.byId.get("new")?.name === "Éditeur-İstanbul", "Stale ID after rename");
                 root.check(AppSearch.fuzzyQuery("Éditeur").some(app => app.id === "new"), "Renamed app missing");
+                root.check(AppSearch.guessIcon("Hotadded").endsWith("unknown-app.svg"), "Stale renamed icon");
+                root.check(AppSearch.guessIcon("Éditeur") === "fixture-sky", "Missing renamed icon");
                 search.setSearchingText("Éditeur");
                 changeCatalog.source = "new.desktop";
                 changeCatalog.running = true;
                 break;
-            case 7:
+            case 8:
+                root.check(AppSearch.guessIcon("Éditeur").endsWith("unknown-app.svg"), "Stale removed icon");
                 root.check(!AppSearch.byId.has("new"), "Removed ID retained");
                 root.check(!LauncherSearch.results.some(app => app.id === "new") &&
                            !search.testDrawer.catalog.some(app => app.id === "new"), "Removed application retained");

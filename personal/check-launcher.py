@@ -20,8 +20,11 @@ def check(home, family, shell):
         (apps / f"fixture-{i}.desktop").write_text(
             f"[Desktop Entry]\nType=Application\nName=Fixture {i:02}\nExec=/usr/bin/true\n"
             "Icon=utilities-terminal\nActions=New;\n\n[Desktop Action New]\nName=New\nExec=/usr/bin/true\n")
-    (apps / "new.pending").write_text("[Desktop Entry]\nType=Application\nName=Hotadded\nExec=/usr/bin/true\n")
-    (apps / "new.renamed").write_text("[Desktop Entry]\nType=Application\nName=Éditeur-İstanbul\nExec=/usr/bin/true\n")
+    for source, name, icon in (("new.pending", "Hotadded", "fixture-red"),
+                               ("new.icon", "Hotadded", "fixture-sky"),
+                               ("new.renamed", "Éditeur-İstanbul", "fixture-sky")):
+        (apps / source).write_text(
+            f"[Desktop Entry]\nType=Application\nName={name}\nExec=/usr/bin/true\nIcon={icon}\n")
     env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
            "XDG_STATE_HOME": str(home / "state"), "XDG_CACHE_HOME": str(home / "cache"),
            "XDG_DATA_HOME": str(home / "data"), "TEST_PANEL": family}
@@ -55,6 +58,11 @@ if __name__ == "__main__":
         directories.write_text(directories.read_text().split("// Cleanup on init")[0] + "}\n")
         summary = shell / "modules/ii/sidebarLeft/HyprTrackSummary.qml"
         summary.write_text(summary.read_text().replace("text: root.days[index]", 'objectName: "day" + index\n                    text: root.days[index]'))
+        # Simulate a theme change without touching the desktop's theme.
+        apps = shell / "services/AppSearch.qml"
+        apps.write_text(apps.read_text().replace("    function iconExists(iconName) {", """    property string fixtureIcon: "fixture-red"
+    function iconExists(iconName) {
+        if (iconName?.startsWith("fixture-")) return iconName === root.fixtureIcon;""", 1))
         widget = shell / "modules/ii/overview/SearchWidget.qml"
         widget.write_text(widget.read_text().replace("    id: root", """    id: root
     readonly property var testList: appResults
