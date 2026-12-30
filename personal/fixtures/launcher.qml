@@ -104,6 +104,7 @@ ShellRoot {
                     waffle.active = true;
                     const list = waffle.item.testList;
                     root.check(list.model.filter(r => r.type === Translation.tr("App")).length === 4, "App section limit");
+                    gc();
                     menu.setCurrentIndex(999);
                 }
                 const last = rows.findIndex(row => row.id === "fixture-79");
@@ -114,6 +115,9 @@ ShellRoot {
             case 3:
                 if (waffle.active) {
                     root.check(menu.currentIndex === waffle.item.testList.count - 1, "Waffle navigation exceeded visible rows");
+                    const choices = waffle.item.testList;
+                    root.check(choices.model.every(r => r && typeof r.execute === "function"), "Waffle lost a result");
+                    root.check(choices.currentItem?.entry === choices.model[menu.currentIndex], "Waffle selected the wrong result");
                     waffle.active = false;
                 }
                 const row = view.currentItem.entry;
