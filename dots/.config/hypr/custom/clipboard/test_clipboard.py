@@ -1992,6 +1992,40 @@ ShellRoot {
             self.assertIn("__WIPE__", events[4:])
             self.assertNotIn("5\tsecond", events[4:])
 
+    def test_app_queries_clear_preloaded_and_pending_pin_state_once(self):
+        scenario = r"""import QtQuick
+import Quickshell
+import qs.services
+ShellRoot {
+    id: root
+    QtObject { id: session; property bool pinsRequested: false }
+    Component.onCompleted: {
+        Cliphist.picker = session
+        LauncherSearch.query = "a"
+        // A direct picker can request pins before its capture changes the query.
+        session.pinsRequested = true
+        Cliphist.lastPinMatchKey = "synthetic"
+        Cliphist.pinnedHistory = {"1\tfixture":"pin1"}
+        Cliphist.pinMatchPending = true
+        const start = Cliphist.pinMatchGeneration
+        LauncherSearch.query = "ap"
+        const cleared = !session.pinsRequested && !Cliphist.lastPinMatchKey &&
+            !Cliphist.pinMatchPending && !Object.keys(Cliphist.pinnedHistory).length
+        LauncherSearch.query = "app"
+        LauncherSearch.query = ""
+        const afterClear = Cliphist.pinMatchGeneration - start
+        Cliphist.pinListPending = true
+        LauncherSearch.query = "b"
+        const afterPending = Cliphist.pinMatchGeneration - start
+        const cancelled = !Cliphist.pinListPending
+        Cliphist.picker = null
+        console.log("TEST_RESULT " + JSON.stringify([cleared, afterClear, afterPending, cancelled]))
+        Qt.callLater(Qt.quit)
+    }
+}"""
+        result, _ = self._run_staged("app-cleanup", scenario, cliphist_script="#!/bin/sh\nexit 0\n")
+        self.assertEqual(result, [True, 1, 2, True])
+
     def test_overview_and_waffle_clipboard_mode_and_lock_reopen(self):
         cliphist = """#!/usr/bin/env python3
 import sys
