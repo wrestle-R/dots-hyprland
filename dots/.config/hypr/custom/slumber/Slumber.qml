@@ -13,6 +13,16 @@ Singleton {
     property bool ready: false
     property bool active: false
     property bool intro: false
+    property bool manualEntry: false
+    property double manualUnlockAt: 0
+    // Match the installed Hypridle listeners, allowing for lock signal jitter.
+    readonly property int lockDelayMs: 5 * 60000
+    readonly property int suspendDelayMs: 15 * 60000
+    function matchesIdleDelay(delay) {
+        const elapsed = Date.now() - manualUnlockAt;
+        return manualUnlockAt > 0 && elapsed >= delay - 10000 && elapsed <= delay + 120000;
+    }
+    onLidActionChanged: manualUnlockAt = 0
     property bool lockSecure: false
     property bool lidReady: false
     property bool lidClosed: false
@@ -46,6 +56,7 @@ Singleton {
     }
     function setLidAction(value) {
         if (value !== "sleep" && value !== "slumber") return;
+        manualUnlockAt = 0;
         settings.lidAction = value;
         state.writeAdapter();
     }
@@ -56,6 +67,7 @@ Singleton {
         state.writeAdapter();
     }
     function fail(message) {
+        manualUnlockAt = 0;
         error = message;
         intro = false;
         active = false;
@@ -65,13 +77,15 @@ Singleton {
         dispatchDisplay();
         Quickshell.execDetached(["notify-send", "Slumber unavailable", message, "-u", "critical"]);
     }
-    function enter() {
+    function enter(manual = true) {
+        manualUnlockAt = 0;
         if (!hardwareOwner || !ready) return;
         if (Config.options.lock.useHyprlock) {
             fail("Slumber needs the native QuickShell lock. Your normal lock is unchanged.");
             return;
         }
         error = "";
+        manualEntry = manual;
         if (!lidReady) lidClosed = false;
         intro = true;
         active = true;
@@ -89,6 +103,10 @@ Singleton {
         blankTimer.restart();
     }
     function leave() {
+        // A brief check-in after an established manual session can survive
+        // one ordinary idle cycle. Never retain the lid inhibitor on its behalf.
+        manualUnlockAt = manualEntry && !intro && ready ? Date.now() : 0;
+        manualEntry = false;
         intro = false;
         active = false;
         blankTimer.stop();
@@ -204,7 +222,7 @@ Singleton {
                     const wasClosed = root.lidClosed;
                     root.lidClosed = value.closed;
                     root.lidReady = value.ready;
-                    if (root.lidClosed && !wasClosed && root.lidAction === "slumber" && !root.active) root.enter();
+                    if (root.lidClosed && !wasClosed && root.lidAction === "slumber" && !root.active) root.enter(false);
                     if (root.active && root.lidClosed) { root.wantsDark = true; root.dispatchDisplay(); }
                     if (root.active && wasClosed && !root.lidClosed) root.interact();
                 } catch (e) { root.fail("Invalid lid-helper response"); }
@@ -222,7 +240,15 @@ Singleton {
     }
     Connections {
         target: GlobalStates
-        function onScreenLockedChanged() { if (!GlobalStates.screenLocked && root.active) root.leave(); }
+        function onScreenLockedChanged() {
+            if (!GlobalStates.screenLocked) {
+                if (root.active) root.leave();
+                else root.manualUnlockAt = 0;
+            } else if (root.manualUnlockAt && !root.matchesIdleDelay(root.lockDelayMs)) {
+                // An immediate manual lock or longer return to work cancels it.
+                root.manualUnlockAt = 0;
+            }
+        }
     }
     Connections {
         target: root.hardwareOwner ? Notifications : null
@@ -333,12 +359,20 @@ Singleton {
     IpcHandler {
         target: "slumber"
         function activate(): void { root.enter(); }
+        function cancelRelock(): void { root.manualUnlockAt = 0; }
         function setLidAction(value: string): void {
             if (value === "sleep" || value === "slumber") root.setLidAction(value);
         }
         function status(): string { return JSON.stringify({active:root.active, secure:root.lockSecure, lidAction:root.lidAction, lidReady:root.lidReady, lidClosed:root.lidClosed, dark:root.dark, intro:root.intro, error:root.error}); }
         function idleSuspend(): void {
-            if (!root.active) Quickshell.execDetached(["systemctl", "suspend"]);
+            if (root.active) return;
+            const matchingIdle = root.matchesIdleDelay(root.suspendDelayMs);
+            root.manualUnlockAt = 0;
+            // Only the matching 15-minute idle request may be skipped. A
+            // later request, another unlock or a missing secure lock ends it.
+            if (matchingIdle && root.hardwareOwner && root.ready &&
+                GlobalStates.screenLocked && root.lockSecure) return;
+            Quickshell.execDetached(["systemctl", "suspend"]);
         }
     }
     Loader { active: root.hardwareOwner; sourceComponent: Scope { GlobalShortcut { name: "slumber"; description: "Lock and switch displays off while work continues"; onPressed: root.enter() } } }
