@@ -22,6 +22,8 @@ ShellRoot {
     property int catalogChanges: 0
     property var preparedFixture
     property var preparedIcon
+    property var addedEntry
+    property var orderBeforeRename
     Connections {
         target: AppSearch
         function onListChanged() { root.catalogChanges++; }
@@ -30,7 +32,7 @@ ShellRoot {
         id: changeCatalog
         property string apps: Quickshell.env("XDG_DATA_HOME") + "/applications/"
         property string source: "new.pending"
-        command: source === "new.icon"
+        command: source === "new.icon" || source === "new.renamed"
             ? ["dd", "if=" + apps + source, "of=" + apps + "new.desktop", "conv=notrunc", "status=none"]
             : ["mv", apps + source, apps + (source === "new.desktop" ? "new.pending" : "new.desktop")]
     }
@@ -192,7 +194,8 @@ ShellRoot {
             case 5:
                 root.check(view.currentItem?.entry?.id === "new" &&
                            search.testDrawer.catalog.some(app => app.id === "new"), "Added application missing");
-                root.check(AppSearch.byId.get("new") === view.currentItem.entry.desktop, "Added ID missing");
+                root.addedEntry = AppSearch.byId.get("new");
+                root.check(root.addedEntry === view.currentItem.entry.desktop, "Added ID missing");
                 const kept = AppSearch.preppedNames.find(row => row.entry.id === "fixture-2");
                 if (kept.entry === root.preparedFixture.entry)
                     root.check(kept.name === root.preparedFixture.name, "Unchanged name prepared again");
@@ -209,10 +212,16 @@ ShellRoot {
                 root.check(AppSearch.guessIcon("Hotadded") === "fixture-sky", "In-place icon change missed");
                 root.check(AppSearch.preppedIcons.find(row => row.entry.id === "new").name.target === "fixture-sky ",
                            "Stale icon search text");
+                root.check(AppSearch.byId.get("new") === root.addedEntry, "Icon change replaced entry");
+                root.orderBeforeRename = search.testDrawer.catalog;
                 changeCatalog.source = "new.renamed";
                 changeCatalog.running = true;
                 break;
             case 7:
+                const renamed = search.testDrawer.catalog;
+                root.check(renamed !== root.orderBeforeRename && renamed.includes(root.addedEntry), "Rename missed");
+                root.check(renamed.every((app, i) => !i || renamed[i - 1].name.localeCompare(app.name) <= 0),
+                           "Drawer order after in-place rename");
                 root.check(!LauncherSearch.results.some(app => app.id === "new"), "Old app name still matches");
                 root.check(AppSearch.byId.get("new")?.name === "Éditeur-İstanbul", "Stale ID after rename");
                 root.check(AppSearch.fuzzyQuery("Éditeur").some(app => app.id === "new"), "Renamed app missing");

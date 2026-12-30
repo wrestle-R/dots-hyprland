@@ -21,8 +21,13 @@ ColumnLayout {
     }
     // The retained drawer can reopen many times before its loader expires.
     property bool catalogRequested: false
-    readonly property var catalog: catalogRequested
-        ? Array.from(AppSearch.list).sort((a, b) => a.name.localeCompare(b.name)) : []
+    readonly property var catalog: {
+        if (!catalogRequested) return [];
+        // Read each live name once per sort so QML still tracks renames.
+        const rows = AppSearch.list.map(app => ({ app, name: app.name }));
+        rows.sort((a, b) => a.name.localeCompare(b.name));
+        return rows.map(row => row.app);
+    }
     ParallelAnimation {
         id: reveal
         NumberAnimation { target: drawer; property: "scale"; from: 0.97; to: 1; duration: 95; easing.type: Easing.OutCubic }
