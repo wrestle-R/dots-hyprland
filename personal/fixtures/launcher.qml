@@ -20,6 +20,7 @@ ShellRoot {
         function onChartMinutesChanged() { root.chartChanges++; }
     }
     property int catalogChanges: 0
+    property var preparedFixture
     Connections {
         target: AppSearch
         function onListChanged() { root.catalogChanges++; }
@@ -27,9 +28,8 @@ ShellRoot {
     Process {
         id: changeCatalog
         property string apps: Quickshell.env("XDG_DATA_HOME") + "/applications/"
-        property bool removeEntry: false
-        command: ["mv", apps + (removeEntry ? "new.desktop" : "new.pending"),
-                        apps + (removeEntry ? "new.pending" : "new.desktop")]
+        property string source: "new.pending"
+        command: ["mv", apps + source, apps + (source === "new.desktop" ? "new.pending" : "new.desktop")]
     }
     function find(item, name) {
         if (item.objectName === name) return item;
@@ -144,16 +144,27 @@ ShellRoot {
                 root.check(root.dayLabel === root.find(summary, "day0") && root.dayLabel.text === "Tue", "Day rollover");
                 summary.usage = null;
                 root.check(root.metric.text === "—", "Unavailable usage");
+                root.preparedFixture = AppSearch.preppedNames.find(row => row.entry.id === "fixture-2");
                 search.setSearchingText("Hotadded");
                 changeCatalog.running = true;
                 break;
             case 5:
                 root.check(view.currentItem?.entry?.id === "new" &&
                            search.testDrawer.catalog.some(app => app.id === "new"), "Added application missing");
-                changeCatalog.removeEntry = true;
+                const kept = AppSearch.preppedNames.find(row => row.entry.id === "fixture-2");
+                if (kept.entry === root.preparedFixture.entry)
+                    root.check(kept.name === root.preparedFixture.name, "Unchanged name prepared again");
+                changeCatalog.source = "new.renamed";
                 changeCatalog.running = true;
                 break;
             case 6:
+                root.check(!LauncherSearch.results.some(app => app.id === "new"), "Old app name still matches");
+                root.check(AppSearch.fuzzyQuery("Éditeur").some(app => app.id === "new"), "Renamed app missing");
+                search.setSearchingText("Éditeur");
+                changeCatalog.source = "new.desktop";
+                changeCatalog.running = true;
+                break;
+            case 7:
                 root.check(!LauncherSearch.results.some(app => app.id === "new") &&
                            !search.testDrawer.catalog.some(app => app.id === "new"), "Removed application retained");
                 const hits = [];

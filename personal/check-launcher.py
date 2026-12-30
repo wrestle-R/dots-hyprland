@@ -21,6 +21,7 @@ def check(home, family, shell):
             f"[Desktop Entry]\nType=Application\nName=Fixture {i:02}\nExec=/usr/bin/true\n"
             "Icon=utilities-terminal\nActions=New;\n\n[Desktop Action New]\nName=New\nExec=/usr/bin/true\n")
     (apps / "new.pending").write_text("[Desktop Entry]\nType=Application\nName=Hotadded\nExec=/usr/bin/true\n")
+    (apps / "new.renamed").write_text("[Desktop Entry]\nType=Application\nName=Éditeur-İstanbul\nExec=/usr/bin/true\n")
     env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
            "XDG_STATE_HOME": str(home / "state"), "XDG_CACHE_HOME": str(home / "cache"),
            "XDG_DATA_HOME": str(home / "data"), "TEST_PANEL": family}
