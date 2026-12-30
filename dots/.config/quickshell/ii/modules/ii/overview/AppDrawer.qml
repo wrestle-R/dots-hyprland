@@ -126,6 +126,8 @@ ColumnLayout {
         Layout.fillWidth: true
         cellWidth: width / drawer.columns
         cellHeight: 86
+        // Match the reveal so repeated keys bring the next row into view sooner.
+        highlightMoveDuration: 95
         reuseItems: true
         // Keep one row ready beyond the viewport for scrolling.
         cacheBuffer: cellHeight
