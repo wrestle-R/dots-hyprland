@@ -1992,11 +1992,14 @@ ShellRoot {
             self.assertIn("__WIPE__", events[4:])
             self.assertNotIn("5\tsecond", events[4:])
 
-    def test_calculator_only_skips_functions_for_integer_arithmetic(self):
-        fast = ["2+3", "12 - 3 * 4 / 2", "0/0", "09+007"]
+    def test_calculator_only_skips_functions_for_plain_arithmetic(self):
+        fast = ["2+3", "12 - 3 * 4 / 2", "0/0", "09+007",
+                "2.5*3", "1/0.5", "0.1+0.2", "12.5 - 1 * 2.00 / 4"]
         full = ["sin(30)", "2 cm to inch", "pi", "1+", "2+3*", "1password", "firefox",
-                "mpv2", "42", "ans+1", "2^3", "-1+2", "2+(-1)", "2.5*3", "1e3+2",
-                "7%2", "2+3!", "2+3 cm", "2+3 to hex", "2+3\n4", "1+2//3"]
+                "mpv2", "42", "ans+1", "2^3", "-1+2", "2+(-1)", "1e3+2",
+                "7%2", "2+3!", "2+3 cm", "2+3 to hex", "2+3\n4", "1+2//3",
+                "2.5", ".5+1", "1.+2", "1+2.", "1.5+", "1.5+2.3.4", "1,5+2",
+                "1.5e3+2", "sin(1.5)+2", "1.5+2 cm", "1.5+2 to hex", "v1.5+2"]
         scenario = """import QtQuick
 import Quickshell
 import qs
