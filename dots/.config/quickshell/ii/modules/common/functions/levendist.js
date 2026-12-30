@@ -87,6 +87,8 @@ function scorePair(pattern, text, textMode) {
         full = 1 - diff / length;
         part = 1;
     } else {
+        // A missing single UTF-16 code unit gives zero similarity and no prefix bonus.
+        if (size === 1) return 0;
         const read = distanceReader(pattern);
         full = 1 - read(text, 0, length) / length;
         part = diff ? bestPartial(read, text, size) : full;
