@@ -40,6 +40,17 @@ ShellRoot {
         AppDrawer { id: drawer; width: 730; height: 390; expanded:true }
     }
     function check(ok, label) { if (!ok) throw Error(label) }
+    function checkVisibleTiles(expectedEdge) {
+        const grid = drawer.view
+        const top = grid.contentY - grid.originY
+        const first = Math.floor(top / grid.cellHeight) * drawer.columns
+        const end = Math.ceil((top + grid.height) / grid.cellHeight) * drawer.columns
+        check(grid.height > 0 && first <= expectedEdge && expectedEdge < end, "wrong viewport")
+        for (let i = Math.max(0, first); i < Math.min(grid.count, end); ++i) {
+            const tile = grid.itemAtIndex(i)
+            check(tile && !tile.pooled && tile.modelData.id === String(i), "missing or stale tile " + i)
+        }
+    }
     Component.onCompleted: {
         Config.blockWrites = true
         drawer.fixture = Array.from({length:200}, (_,i) => ({
@@ -50,6 +61,7 @@ ShellRoot {
         interval:500; running:true
         onTriggered: {
             const grid=drawer.view
+            drawer.ensurePolished()
             grid.forceLayout()
             console.log("INITIAL", drawer.tiles, drawer.tips)
             test.check(drawer.tiles >= 8 && drawer.tips === 0, "eager tooltips")
@@ -65,10 +77,14 @@ ShellRoot {
             second.simulateHover=false
             second.pooled=false
             const changes=drawer.tips
+            const selected=grid.currentIndex
             grid.positionViewAtEnd()
             grid.forceLayout()
+            test.checkVisibleTiles(grid.count - 1)
             grid.positionViewAtBeginning()
             grid.forceLayout()
+            test.checkVisibleTiles(0)
+            test.check(grid.currentIndex===selected, "scroll changed selection")
             test.check(changes===drawer.tips, "created while scrolling")
             console.log("DRAWER_GRID_OK",drawer.tiles,drawer.tips)
             Qt.quit()

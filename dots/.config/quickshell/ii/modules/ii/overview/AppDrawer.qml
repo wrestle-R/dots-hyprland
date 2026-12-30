@@ -100,7 +100,8 @@ ColumnLayout {
         cellWidth: width / drawer.columns
         cellHeight: 86
         reuseItems: true
-        cacheBuffer: 2 * cellHeight
+        // Keep one row ready beyond the viewport for scrolling.
+        cacheBuffer: cellHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: drawer.expanded ? drawer.catalog : drawer.quickApps
