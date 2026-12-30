@@ -1355,6 +1355,7 @@ Singleton {
         write("modules/common/models/LauncherSearchResult.qml", """import QtQuick
 QtObject {
     enum IconType { Material, System, Text }
+    enum FontType { Normal, Monospace }
     property string key: ""
     property string name: ""
     property string verb: ""
@@ -1992,10 +1993,11 @@ ShellRoot {
             self.assertIn("__WIPE__", events[4:])
             self.assertNotIn("5\tsecond", events[4:])
 
-    def test_calculator_only_skips_functions_for_plain_arithmetic(self):
+    def test_calculator_only_skips_catalogs_for_plain_arithmetic(self):
         fast = ["2+3", "12 - 3 * 4 / 2", "0/0", "09+007",
                 "2.5*3", "1/0.5", "0.1+0.2", "12.5 - 1 * 2.00 / 4"]
-        full = ["sin(30)", "2 cm to inch", "pi", "1+", "2+3*", "1password", "firefox",
+        full = ["-i", "-h", "--help", "-c", "atom(1;weight)", "planet(mars;mass)",
+                "sin(30)", "2 cm to inch", "pi", "1+", "2+3*", "1password", "firefox",
                 "mpv2", "42", "ans+1", "2^3", "-1+2", "2+(-1)", "1e3+2",
                 "7%2", "2+3!", "2+3 cm", "2+3 to hex", "2+3\n4", "1+2//3",
                 "2.5", ".5+1", "1.+2", "1+2.", "1.5+", "1.5+2.3.4", "1,5+2",
@@ -2046,8 +2048,44 @@ print("ok")
             self.assertEqual(result.returncode, 0, log)
             self.assertIn("TEST_RESULT finished", log)
             commands = [json.loads(line) for line in (root / "commands").read_text().splitlines()]
-            self.assertEqual(commands, [["-t", "-nofunctions", expr] for expr in fast]
-                             + [["-t", expr] for expr in full])
+            arithmetic_options = ["-t", "-nofunctions", "-nounits", "-nocurrencies", "--"]
+            self.assertEqual(commands, [arithmetic_options + [expr] for expr in fast]
+                             + [["-t", "--", expr] for expr in full])
+
+    @unittest.skipUnless(shutil.which("qalc"), "qalc is required for expression checks")
+    def test_calculator_negative_i_and_decimal_with_real_qalc(self):
+        scenario = """import QtQuick
+import Quickshell
+import qs
+import qs.services
+import qs.modules.common
+ShellRoot {
+    id: root
+    property var replies: []
+    Component.onCompleted: {
+        Config.options.search.nonAppResultDelay = 5
+        GlobalStates.overviewOpen = true
+        LauncherSearch.query = "=-i"
+    }
+    Connections {
+        target: LauncherSearch
+        function onMathResultChanged() {
+            if (!LauncherSearch.mathResult) return
+            root.replies.push(LauncherSearch.mathResult)
+            if (root.replies.length === 1) {
+                Qt.callLater(() => LauncherSearch.query = "=12.5+29.5")
+            } else {
+                console.log("TEST_RESULT " + JSON.stringify(root.replies))
+                Qt.quit()
+            }
+        }
+    }
+    Timer { running: true; interval: 5000; onTriggered: Qt.quit() }
+}
+"""
+        replies, _ = self._run_staged("negative-i", scenario, cliphist_script="#!/bin/sh\nexit 0\n")
+        self.assertIn(replies[0], ("−i", "-i"))
+        self.assertEqual(replies[1], "42")
 
     def test_calculator_edits_and_late_reply(self):
         scenario = r"""import QtQuick
@@ -2102,8 +2140,8 @@ ShellRoot {
             calc = root / "bin/qalc"
             calc.write_text("""#!/bin/sh
 case "$*" in
-    '-t -nofunctions 2+3') echo 5 ;;
-    '-t late') sleep .15; echo stale ;;
+    '-t -nofunctions -nounits -nocurrencies -- 2+3') echo 5 ;;
+    '-t -- late') sleep .15; echo stale ;;
     *) echo unexpected ;;
 esac
 """)

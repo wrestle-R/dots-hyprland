@@ -33,7 +33,7 @@ def check(home, family, shell):
     env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={home}/unused"
     home.chmod(0o700)
     with tempfile.TemporaryFile(mode="w+") as log:
-        result = subprocess.run(["qs", "-p", str(shell)],
+        result = subprocess.run(["qs", "--no-color", "-p", str(shell)],
                                 env=env, stdout=log, stderr=subprocess.STDOUT, timeout=25)
         log.seek(0)
         logs = log.read()
