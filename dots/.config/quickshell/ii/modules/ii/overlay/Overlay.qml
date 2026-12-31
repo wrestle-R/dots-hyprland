@@ -18,6 +18,12 @@ Scope {
         active: GlobalStates.overlayOpen || OverlayContext.hasPinnedWidgets
         sourceComponent: PanelWindow {
             id: overlayWindow
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
             exclusionMode: ExclusionMode.Ignore
             WlrLayershell.namespace: "quickshell:overlay"
             WlrLayershell.layer: WlrLayer.Overlay
